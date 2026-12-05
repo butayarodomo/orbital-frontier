@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Orbital Frontier — Echoes of the First Light</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./styles/tokens.css">
+  <link rel="stylesheet" href="./styles/console.css">
+</head>
+<body>
+  <div id="game-shell">
+    <canvas id="viewport" aria-label="Orbital Frontier space exploration viewport"></canvas>
+
+    <!-- Top Expedition Telemetry Bar -->
+    <header id="top-bar" class="console-panel">
+      <div class="brand-cluster">
+        <div class="brand-title">ORBITAL FRONTIER</div>
+        <div class="brand-sub">ECHOES OF THE FIRST LIGHT</div>
+      </div>
+
+      <div id="mode-pill" class="mode-pill">DEEP SPACE · CYGNUS-PRIME</div>
+
+      <div class="resource-strip" id="resource-strip">
+        <div class="res-chip" data-res="fuel">
+          <span class="res-label">FUEL</span>
+          <span class="res-val" id="res-fuel">92/100</span>
+        </div>
+        <div class="res-chip" data-res="energy">
+          <span class="res-label">ENERGY</span>
+          <span class="res-val" id="res-energy">100/100</span>
+        </div>
+        <div class="res-chip" data-res="hull">
+          <span class="res-label">HULL</span>
+          <span class="res-val" id="res-hull">100/100</span>
+        </div>
+        <div class="res-chip" data-res="cargo">
+          <span class="res-label">CARGO</span>
+          <span class="res-val" id="res-cargo">0/40 t</span>
+        </div>
+        <div class="res-chip" data-res="minerals">
+          <span class="res-label">MINERALS</span>
+          <span class="res-val" id="res-minerals">18</span>
+        </div>
+        <div class="res-chip" data-res="data">
+          <span class="res-label">DATA</span>
+          <span class="res-val" id="res-data">15</span>
+        </div>
+        <div class="res-chip relay-chip" data-res="relays">
+          <span class="res-label">FIRST LIGHT</span>
+          <span class="res-val" id="res-relays">0/3</span>
+        </div>
+      </div>
+
+      <nav class="top-actions">
+        <button type="button" class="nav-btn" id="btn-atlas">ATLAS [M]</button>
+        <button type="button" class="nav-btn" id="btn-upgrades">UPGRADES [U]</button>
+        <button type="button" class="nav-btn" id="btn-codex">CODEX [L]</button>
+        <button type="button" class="nav-btn" id="btn-audio">AUDIO ON</button>
+        <button type="button" class="nav-btn" id="btn-pause">MENU [ESC]</button>
+      </nav>
+    </header>
+
+    <!-- Left Navigation & Target Telemetry Rail -->
+    <aside id="left-rail" class="console-panel">
+      <section class="rail-section">
+        <h2 class="rail-heading">EXPEDITION DIRECTIVE</h2>
+        <p id="mission-directive" class="directive-text">
+          Triangulate 3 First Light Relays across Helios-4, Vesper-9, and Aurelia to unlock The Silent Archive.
+        </p>
+        <div class="relay-pips" id="relay-pips">
+          <span class="pip" id="pip-helios">H4</span>
+          <span class="pip" id="pip-vesper">V9</span>
+          <span class="pip" id="pip-aurelia">AU</span>
+          <span class="pip archive-pip" id="pip-archive">ARCHIVE</span>
+        </div>
+      </section>
+
+      <section class="rail-section">
+        <h2 class="rail-heading" id="target-heading">SELECTED DESTINATION</h2>
+        <div id="target-card" class="target-card">
+          <div class="target-name" id="target-name">HELIOS-4</div>
+          <div class="target-class" id="target-class">Terrestrial Silicate</div>
+          <dl class="target-specs" id="target-specs">
+            <div><dt>TEMP</dt><dd id="spec-temp">+64°C</dd></div>
+            <div><dt>GRAV</dt><dd id="spec-grav">0.92 g</dd></div>
+            <div><dt>ATMO</dt><dd id="spec-atmo">Thin CO2</dd></div>
+            <div><dt>HAZARD</dt><dd id="spec-hazard">Low</dd></div>
+            <div><dt>SITES</dt><dd id="spec-sites">0 / 6</dd></div>
+            <div><dt>ROUTE</dt><dd id="spec-route">240 Gm</dd></div>
+          </dl>
+        </div>
+      </section>
+
+      <section class="rail-section action-stack">
+        <button type="button" class="action-btn primary" id="btn-context-primary">LAND ROVER [E]</button>
+        <button type="button" class="action-btn" id="btn-context-scan">PULSE SCAN [F]</button>
+        <button type="button" class="action-btn" id="btn-context-autopilot">ENGAGE COURSE</button>
+        <div class="field-fab-row">
+          <button type="button" class="mini-btn" id="btn-synth-fuel" title="6 Minerals + 22 Energy -> +26 Fuel">+FUEL (6M)</button>
+          <button type="button" class="mini-btn" id="btn-patch-hull" title="8 Minerals + 15 Energy -> +28 Hull">+HULL (8M)</button>
+        </div>
+      </section>
+    </aside>
+
+    <!-- Right Scientific Discovery Log & Systems Rail -->
+    <aside id="right-rail" class="console-panel">
+      <section class="rail-section log-section">
+        <div class="rail-header-row">
+          <h2 class="rail-heading">DISCOVERY LOG</h2>
+          <span class="log-count" id="log-count">0 / 16</span>
+        </div>
+        <div id="discovery-feed" class="discovery-feed"></div>
+      </section>
+
+      <section class="rail-section systems-footer">
+        <div class="rail-header-row">
+          <h2 class="rail-heading">VESSEL SYSTEMS</h2>
+          <button type="button" class="link-btn" id="btn-open-upgrades-side">UPGRADE</button>
+        </div>
+        <div id="systems-badges" class="systems-badges"></div>
+      </section>
+    </aside>
+
+    <!-- Bottom Slim Control Prompt Strip -->
+    <footer id="bottom-strip" class="console-panel">
+      <span id="control-hints">WASD / ARROWS: Thrust · SPACE: Overdrive · F: Scan Pulse · E: Land / Interact · CLICK: Plot Course</span>
+      <span class="cycle-readout" id="cycle-readout">CYCLE 00.0 · AUTO-SAVE READY</span>
+    </footer>
+
+    <!-- Title Overlay -->
+    <section id="title-overlay" class="modal-backdrop">
+      <div class="modal-card title-card">
+        <div class="title-kicker">DEEP SPACE SURVEY EXPEDITION · USV AURELION</div>
+        <h1 class="game-title">ORBITAL FRONTIER</h1>
+        <div class="game-subtitle">ECHOES OF THE FIRST LIGHT</div>
+        <p class="title-lead">
+          Pilot humanity’s final survey cruiser across the Cygnus-Prime frontier. Balance propellant and hull integrity against deep-space hazards, deploy rover M.A.R.V. Pathfinder across five distinct alien worlds, triangulate three ancient harmonic relays, and awaken The Silent Archive.
+        </p>
+        <div class="title-controls-preview">
+          <span><strong>WASD / Arrows</strong> Move Ship or Rover</span>
+          <span><strong>F</strong> Interferometer Scan</span>
+          <span><strong>E</strong> Land / Excavate / Board</span>
+          <span><strong>Space</strong> Overdrive / Brake</span>
+          <span><strong>M / U / L</strong> Atlas / Upgrades / Codex</span>
+          <span><strong>Mouse</strong> Plot Navigation Course</span>
+        </div>
+        <div class="title-buttons">
+          <button type="button" class="action-btn primary large" id="btn-start-new">LAUNCH EXPEDITION</button>
+          <button type="button" class="action-btn large hidden" id="btn-resume-save">RESUME EXPEDITION</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Modals: Star Atlas, Upgrades, Codex, Pause, Victory -->
+    <section id="modal-atlas" class="modal-backdrop hidden">
+      <div class="modal-card wide-modal">
+        <div class="modal-header">
+          <h2>CYGNUS-PRIME STELLAR ATLAS</h2>
+          <button type="button" class="close-btn" data-close="modal-atlas">CLOSE [M]</button>
+        </div>
+        <div id="atlas-grid" class="atlas-grid"></div>
+      </div>
+    </section>
+
+    <section id="modal-upgrades" class="modal-backdrop hidden">
+      <div class="modal-card wide-modal">
+        <div class="modal-header">
+          <h2>ENGINEERING &amp; UPGRADE BAY</h2>
+          <div class="modal-res-summary" id="upgrade-res-summary"></div>
+          <button type="button" class="close-btn" data-close="modal-upgrades">CLOSE [U]</button>
+        </div>
+        <div id="upgrades-grid" class="upgrades-grid"></div>
+      </div>
+    </section>
+
+    <section id="modal-codex" class="modal-backdrop hidden">
+      <div class="modal-card wide-modal">
+        <div class="modal-header">
+          <h2>SCIENTIFIC DISCOVERY CODEX</h2>
+          <button type="button" class="close-btn" data-close="modal-codex">CLOSE [L]</button>
+        </div>
+        <div id="codex-grid" class="codex-grid"></div>
+      </div>
+    </section>
+
+    <section id="modal-pause" class="modal-backdrop hidden">
+      <div class="modal-card narrow-modal">
+        <div class="modal-header">
+          <h2>EXPEDITION PAUSED</h2>
+          <button type="button" class="close-btn" data-close="modal-pause">RESUME [ESC]</button>
+        </div>
+        <div class="pause-body">
+          <div class="setting-row">
+            <label for="volume-slider">AUDIO SYNTH VOLUME</label>
+            <input type="range" id="volume-slider" min="0" max="100" value="65">
+          </div>
+          <div class="setting-row">
+            <span>MUTE AUDIO</span>
+            <button type="button" class="nav-btn" id="btn-mute-toggle">SOUND ON</button>
+          </div>
+          <div class="pause-controls-box">
+            <strong>FLIGHT &amp; ROVER CONTROLS</strong>
+            <p>WASD / Arrows: Steer &amp; thrust · SPACE: Overdrive / Brake · F: Scan Pulse · E: Land / Excavate / Return · M: Atlas · U: Upgrades · L: Codex · ESC: Pause</p>
+          </div>
+          <div class="pause-actions">
+            <button type="button" class="action-btn primary" id="btn-resume-pause">RESUME EXPEDITION</button>
+            <button type="button" class="action-btn" id="btn-save-now">SAVE PROGRESS</button>
+            <button type="button" class="action-btn danger" id="btn-restart-game">RESTART EXPEDITION</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="modal-victory" class="modal-backdrop hidden">
+      <div class="modal-card narrow-modal">
+        <div class="title-kicker">PRIMARY OBJECTIVE COMPLETE</div>
+        <h2 class="victory-title">THE FIRST LIGHT RESTORED</h2>
+        <p id="victory-summary" class="title-lead"></p>
+        <div class="pause-actions">
+          <button type="button" class="action-btn primary" id="btn-victory-continue">CONTINUE EXPLORATION</button>
+          <button type="button" class="action-btn" id="btn-victory-restart">NEW EXPEDITION</button>
+        </div>
+      </div>
+    </section>
+
+    <p id="sr-status" class="sr-only" role="status" aria-live="polite"></p>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
