@@ -1,4 +1,4 @@
-// Ship & Rover upgrade bay definitions and effect computations.
+// Ship & Rover subsystem upgrade tree (Mk-I to Mk-III across 7 engineering paths).
 
 export const UPGRADE_DEFS = [
   {
@@ -12,7 +12,7 @@ export const UPGRADE_DEFS = [
       { minerals: 40, data: 80 },
     ],
     effectLabel: (lvl) => `+${lvl * 22}% thrust · -${lvl * 14}% propellant burn`,
-    description: 'High-efficiency magnetoplasmadynamic nozzle reducing delta-V propellant cost on deep frontier arcs.',
+    description: 'Magnetoplasmadynamic nacelles extending delta-V range across deep outer orbits.',
   },
   {
     id: 'fuelTank',
@@ -25,7 +25,7 @@ export const UPGRADE_DEFS = [
       { minerals: 38, data: 70 },
     ],
     effectLabel: (lvl) => `Max Fuel: ${100 + lvl * 40}`,
-    description: 'Pressurized auxiliary deuterium bladders extending safe round-trip jump radius.',
+    description: 'Pressurized external deuterium tanks mounted visibly on USV Aurelion flanks.',
   },
   {
     id: 'scanner',
@@ -38,7 +38,7 @@ export const UPGRADE_DEFS = [
       { minerals: 36, data: 85 },
     ],
     effectLabel: (lvl) => `+${lvl * 35}% scan radius · +${lvl * 20}% data yield`,
-    description: 'Tri-band harmonic array expanding scan wavefront reach and decrypting subtle First Light echoes.',
+    description: 'Tri-band harmonic array expanding scan wavefront reach and unlocking cryptic anomalies.',
   },
   {
     id: 'hull',
@@ -51,7 +51,7 @@ export const UPGRADE_DEFS = [
       { minerals: 44, data: 85 },
     ],
     effectLabel: (lvl) => `Max Hull: ${100 + lvl * 35} · -${lvl * 24}% hazard dmg`,
-    description: 'Aerogel-ceramic ablative armor required for safe landings on extreme thermal worlds like Nyx-17.',
+    description: 'Gold-ceramic ablative shields enabling safe atmospheric descent onto magma world Nyx-17.',
   },
   {
     id: 'roverDrive',
@@ -63,8 +63,8 @@ export const UPGRADE_DEFS = [
       { minerals: 25, data: 40 },
       { minerals: 38, data: 75 },
     ],
-    effectLabel: (lvl) => `+${lvl * 18}% rover speed · enhanced ice grip`,
-    description: 'Independent torque-vectoring wheel actuators improving speed and icy slope traction.',
+    effectLabel: (lvl) => `+${lvl * 18}% rover speed · icy slope traction`,
+    description: 'Independent 6-wheel torque-vectoring motors improving steep ridge climb & ice grip.',
   },
   {
     id: 'cargoBay',
@@ -77,7 +77,7 @@ export const UPGRADE_DEFS = [
       { minerals: 34, data: 68 },
     ],
     effectLabel: (lvl) => `Cargo Cap: ${40 + lvl * 25} t`,
-    description: 'Expands lander payload frame so surface expeditions haul richer mineral hauls per descent.',
+    description: 'Expanded rover sample hopper boosting per-sortie refined mineral yield.',
   },
   {
     id: 'drillRig',
@@ -90,7 +90,7 @@ export const UPGRADE_DEFS = [
       { minerals: 42, data: 90 },
     ],
     effectLabel: (lvl) => `+${lvl * 30}% mineral yield · faster extraction`,
-    description: 'Resonant plasma core drill accelerating sample collection and boosting mineral purity.',
+    description: 'Resonant plasma drill accelerating sample collection and harmonic crystal purification.',
   },
 ];
 

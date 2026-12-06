@@ -1,3 +1,8 @@
+/**
+ * Orbital Frontier — Echoes of the First Light (v2 3D WebGL Edition).
+ * Packages static game files, Three.js vendored runtime, fonts, and QA screenshots
+ * into a verified make.fun game dossier inside MAKEFUN_OUTPUT_DIR.
+ */
 import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, chmodSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';

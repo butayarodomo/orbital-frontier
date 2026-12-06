@@ -1,4 +1,4 @@
-/* Self-hosted offline fonts & JPL mission-control color/layout tokens */
+/* Self-hosted offline fonts & Deep-Space Obsidian/Kapton instrument tokens */
 
 @font-face {
   font-family: 'Inter';
@@ -49,13 +49,13 @@
 }
 
 :root {
-  --bg-void: #050811;
-  --bg-panel: rgba(9, 15, 29, 0.90);
-  --bg-card: rgba(15, 23, 42, 0.94);
-  --border-subtle: rgba(56, 189, 248, 0.24);
-  --border-strong: rgba(56, 189, 248, 0.55);
+  --bg-void: #04070f;
+  --bg-panel: rgba(7, 12, 24, 0.80);
+  --bg-card: rgba(13, 21, 38, 0.88);
+  --border-subtle: rgba(56, 189, 248, 0.25);
+  --border-strong: rgba(56, 189, 248, 0.56);
   --ink-primary: #f1f5f9;
-  --ink-secondary: #9fb2cc;
+  --ink-secondary: #a2b5d1;
   --ink-muted: #647996;
   --cyan: #38bdf8;
   --cyan-bright: #7dd3fc;
@@ -74,7 +74,7 @@
 }
 
 html {
-  font-size: clamp(12px, min(1.25vw, 2vh), 16px);
+  font-size: clamp(11px, min(1.25vw, 2vh), 16px);
 }
 
 html,
@@ -89,6 +89,7 @@ body {
   user-select: none;
 }
 
+[hidden],
 .hidden {
   display: none !important;
 }

@@ -1,6 +1,13 @@
 # Asset & Third-Party Licensing
 
-All game graphics, spacecraft and rover geometry, planetary terrains, visual effects, UI components, and Web Audio sound synthesis in **Orbital Frontier: Echoes of the First Light** are 100% original and authored locally in JavaScript, HTML5 Canvas 2D, and CSS with zero external network calls.
+All original game logic, procedural 3D spacecraft/rover geometry, custom surface terrain heightfields, planetary canvas surface textures, bloom/VFX shaders, UI components, and Web Audio synthesis in **Orbital Frontier: Echoes of the First Light** are authored locally and MIT-licensed (`LICENSE`) with zero external network calls at runtime.
+
+## Third-Party Runtime Libraries
+
+1. **Three.js (r170)** (`game/vendor/three.module.min.js`)
+   - Copyright: Three.js Authors (`https://threejs.org/`)
+   - License: **MIT License** (`https://github.com/mrdoob/three.js/blob/dev/LICENSE`)
+   - Vendored locally as a standalone ES module build (zero network requests).
 
 ## Local Typography Assets
 

@@ -1,21 +1,25 @@
-// Main game controller: fixed-timestep 60Hz loop, unified keyboard+mouse input, mode transitions, audio & persistence.
+// 3D fixed-timestep orchestrator: Three.js WebGL2 HDR pipeline, unified input, camera orbit, mode switches & persistence.
 
+import * as THREE from '../vendor/three.module.min.js';
 import { MODE_SPACE, MODE_SURFACE, MODE_TITLE, MODE_VICTORY, SIM_STEP } from './config.js';
-import { createSeededRng } from './random.js';
-import { createEconomyState, countRelayLocks, emergencyPatchHull, refineCargoToShip, synthesizeFieldFuel } from './resourceEconomy.js';
-import { createUpgradesState, purchaseUpgrade, syncEconomyFromUpgrades } from './upgradeShop.js';
-import { createDiscoveryLog, recordDiscovery } from './discoveryCodex.js';
-import { createEffectsSystem } from './particlesFx.js';
-import { createSpaceWorld } from './spaceFlight.js';
-import { triggerSpaceScan, stepSpaceScan } from './orbitalScanner.js';
-import { createSpaceRenderer } from './spaceRenderer.js';
-import { createPlanetSurface } from './planetaryTerrain.js';
-import { stepSurface, triggerSurfaceScan } from './roverPhysics.js';
-import { createSurfaceRenderer } from './surfaceRenderer.js';
-import { createAudioSynth } from './audioSynth.js';
-import { createHudConsole } from './hudConsole.js';
-import { clearSavedExpedition, hasSavedExpedition, loadExpeditionState, saveExpeditionState } from './saveStorage.js';
-import { buildTextSnapshot, stageShotScene } from './shotScenes.js';
+import { createSeededRng } from './core/random.js';
+import { createAudioSynth } from './core/audioSynth.js';
+import { clearSavedExpedition, hasSavedExpedition, loadExpeditionState, saveExpeditionState } from './core/saveStorage.js';
+import { createDiscoveryLog, recordDiscovery } from './world/discoveryCodex.js';
+import { createPlanetSurface } from './world/planetaryTerrain.js';
+import { createEconomyState, countRelayLocks, emergencyPatchHull, refineCargoToShip, synthesizeFieldFuel } from './sim/resourceEconomy.js';
+import { createUpgradesState, purchaseUpgrade, syncEconomyFromUpgrades } from './sim/upgradeShop.js';
+import { createEffectsSystem } from './sim/effectsState.js';
+import { createSpaceWorld } from './sim/spaceFlight.js';
+import { triggerSpaceScan, stepSpaceScan } from './sim/orbitalScanner.js';
+import { stepSurface, triggerSurfaceScan } from './sim/roverPhysics.js';
+import { buildProceduralEnvironment } from './render/lightingRig.js';
+import { createHdrBloomPipeline } from './render/hdrBloomPipeline.js';
+import { createVfxManager3D } from './render/vfxManager3D.js';
+import { createSpaceScene3D } from './render/spaceScene3D.js';
+import { createSurfaceScene3D } from './render/surfaceScene3D.js';
+import { createHudConsole } from './ui/hudConsole.js';
+import { buildTextSnapshot, stageShotScene } from './qa/shotStager.js';
 
 const params = new URLSearchParams(window.location.search);
 const shotParam = params.get('shot');
@@ -23,7 +27,14 @@ const seedParam = Number.parseInt(params.get('seed') ?? '1', 10);
 const worldSeed = Number.isInteger(seedParam) ? seedParam : 1;
 
 const canvas = document.getElementById('viewport');
-const ctx = canvas.getContext('2d');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+
+const envRT = buildProceduralEnvironment(renderer);
+const bloomPipeline = createHdrBloomPipeline(renderer, window.innerWidth, window.innerHeight);
 
 let mode = MODE_TITLE;
 let econ = createEconomyState();
@@ -34,24 +45,29 @@ let spaceWorld = createSpaceWorld(createSeededRng(worldSeed));
 let surfaceCache = new Map();
 let currentSurface = null;
 let saveStatusText = 'AUTO-SAVE READY';
-let activeExtractNodeId = null;
 
-const spaceRenderer = createSpaceRenderer();
-const surfaceRenderer = createSurfaceRenderer();
+const vfx3D = createVfxManager3D();
+const spaceScene3D = createSpaceScene3D(spaceWorld, vfx3D);
+const surfaceScene3D = createSurfaceScene3D(vfx3D);
+spaceScene3D.scene.environment = envRT.texture;
+surfaceScene3D.scene.environment = envRT.texture;
+
 const audio = createAudioSynth();
-
 const keys = new Set();
 let pendingInteract = false;
 let pendingScan = false;
 
-function resizeCanvas() {
-  const dpr = window.devicePixelRatio || 1;
-  const w = Math.max(320, Math.round(window.innerWidth * dpr));
-  const h = Math.max(240, Math.round(window.innerHeight * dpr));
-  if (canvas.width !== w || canvas.height !== h) {
-    canvas.width = w;
-    canvas.height = h;
-  }
+function handleResize() {
+  const w = Math.max(320, window.innerWidth);
+  const h = Math.max(240, window.innerHeight);
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  renderer.setPixelRatio(dpr);
+  renderer.setSize(w, h, false);
+  bloomPipeline.setSize(w * dpr, h * dpr);
+  spaceScene3D.camera.aspect = w / h;
+  spaceScene3D.camera.updateProjectionMatrix();
+  surfaceScene3D.camera.aspect = w / h;
+  surfaceScene3D.camera.updateProjectionMatrix();
 }
 
 function serializeGame() {
@@ -65,12 +81,13 @@ function serializeGame() {
     };
   }
   return {
-    version: 1,
+    version: 2,
     mode: mode === MODE_SURFACE ? MODE_SURFACE : MODE_SPACE,
     currentPlanetId: currentSurface?.planetId ?? null,
-    econ,
-    upgrades,
+    econ: { ...econ },
+    upgrades: { ...upgrades },
     discoveredIds: [...log.discoveredIds],
+    perks: [...log.perks],
     logEntries: log.entries,
     spaceShip: {
       x: spaceWorld.state.ship.x,
@@ -107,66 +124,64 @@ function persistNow(label = 'SAVED') {
 function restoreFromSave() {
   const data = loadExpeditionState();
   if (!data) return false;
-
   econ = { ...createEconomyState(), ...data.econ };
   upgrades = { ...createUpgradesState(), ...data.upgrades };
   syncEconomyFromUpgrades(econ, upgrades);
   log = createDiscoveryLog();
   log.entries = Array.isArray(data.logEntries) ? data.logEntries : [];
   log.discoveredIds = new Set(Array.isArray(data.discoveredIds) ? data.discoveredIds : []);
+  log.perks = new Set(Array.isArray(data.perks) ? data.perks : []);
   fx.clearAll();
   surfaceCache = new Map();
+  surfaceScene3D.resetCache();
 
   spaceWorld = createSpaceWorld(createSeededRng(worldSeed));
   if (data.spaceShip) {
-    spaceWorld.state.ship.x = data.spaceShip.x ?? 340;
-    spaceWorld.state.ship.y = data.spaceShip.y ?? -175;
-    spaceWorld.state.ship.vx = data.spaceShip.vx ?? 0;
-    spaceWorld.state.ship.vy = data.spaceShip.vy ?? 0;
-    spaceWorld.state.ship.heading = data.spaceShip.heading ?? 0;
+    Object.assign(spaceWorld.state.ship, data.spaceShip);
     spaceWorld.state.selectedId = data.spaceShip.selectedId ?? 'helios-4';
     spaceWorld.state.time = data.spaceShip.time ?? 0;
-    spaceWorld.state.cameraX = spaceWorld.state.ship.x;
-    spaceWorld.state.cameraY = spaceWorld.state.ship.y;
   }
-
-  for (const pm of data.planetMeta ?? []) {
-    const p = spaceWorld.state.planets.find((item) => item.id === pm.id);
-    if (!p) continue;
-    p.angle = pm.angle ?? p.angle;
-    p.x = Math.cos(p.angle) * p.orbitRadius;
-    p.y = Math.sin(p.angle) * p.orbitRadius;
-    p.scanned = Boolean(pm.scanned);
-    p.visited = Boolean(pm.visited);
-    p.collectedSites = pm.collectedSites ?? 0;
-  }
-  for (const am of data.anomaliesMeta ?? []) {
-    const a = spaceWorld.state.anomalies.find((item) => item.id === am.id);
-    if (!a) continue;
-    a.angle = am.angle ?? a.angle;
-    a.x = Math.cos(a.angle) * a.orbitRadius;
-    a.y = Math.sin(a.angle) * a.orbitRadius;
-    a.scanned = Boolean(am.scanned);
-    a.salvaged = Boolean(am.salvaged);
-  }
-  for (const [pid, savedSurf] of Object.entries(data.surfaces ?? {})) {
-    const def = spaceWorld.state.planets.find((p) => p.id === pid);
-    if (!def) continue;
-    const surf = createPlanetSurface(def);
-    const colSet = new Set(savedSurf.collectedIds ?? []);
-    const pingSet = new Set(savedSurf.pingedIds ?? []);
-    for (const node of surf.nodes) {
-      if (colSet.has(node.id)) {
-        node.collected = true;
-        node.extractProgress = 1;
+  if (Array.isArray(data.planetMeta)) {
+    for (const pm of data.planetMeta) {
+      const p = spaceWorld.state.planets.find((item) => item.id === pm.id);
+      if (p) {
+        p.angle = pm.angle;
+        p.x = Math.cos(p.angle) * p.orbitRadius;
+        p.y = Math.sin(p.angle) * p.orbitRadius;
+        p.scanned = pm.scanned;
+        p.visited = pm.visited;
+        p.collectedSites = pm.collectedSites;
       }
-      if (pingSet.has(node.id)) node.pinged = true;
     }
-    if (typeof savedSurf.roverX === 'number') surf.rover.x = savedSurf.roverX;
-    if (typeof savedSurf.roverY === 'number') surf.rover.y = savedSurf.roverY;
-    surfaceCache.set(pid, surf);
   }
-
+  if (Array.isArray(data.anomaliesMeta)) {
+    for (const am of data.anomaliesMeta) {
+      const a = spaceWorld.state.anomalies.find((item) => item.id === am.id);
+      if (a) {
+        a.angle = am.angle;
+        a.x = Math.cos(a.angle) * a.orbitRadius;
+        a.y = Math.sin(a.angle) * a.orbitRadius;
+        a.scanned = am.scanned;
+        a.salvaged = am.salvaged;
+      }
+    }
+  }
+  if (data.surfaces && typeof data.surfaces === 'object') {
+    for (const [pid, meta] of Object.entries(data.surfaces)) {
+      const pDef = spaceWorld.state.planets.find((p) => p.id === pid);
+      if (!pDef) continue;
+      const surf = createPlanetSurface(pDef);
+      const colSet = new Set(meta.collectedIds ?? []);
+      const pingSet = new Set(meta.pingedIds ?? []);
+      for (const node of surf.nodes) {
+        if (colSet.has(node.id)) node.collected = true;
+        if (pingSet.has(node.id)) node.pinged = true;
+      }
+      if (Number.isFinite(meta.roverX)) surf.rover.x = meta.roverX;
+      if (Number.isFinite(meta.roverY)) surf.rover.y = meta.roverY;
+      surfaceCache.set(pid, surf);
+    }
+  }
   if (data.mode === MODE_SURFACE && data.currentPlanetId && surfaceCache.has(data.currentPlanetId)) {
     currentSurface = surfaceCache.get(data.currentPlanetId);
     mode = MODE_SURFACE;
@@ -174,433 +189,355 @@ function restoreFromSave() {
     currentSurface = null;
     mode = MODE_SPACE;
   }
-  audio.setModeAmbience(mode === MODE_SURFACE ? 'surface' : 'space');
-  saveStatusText = 'EXPEDITION LOADED';
   return true;
 }
 
 function landOnPlanet(planet) {
   const locks = countRelayLocks(econ);
   if (planet.requiresLocks > locks) {
-    fx.spawnCallout(planet.x, planet.y - 72, 'ARCHIVE PHASE LOCKED', '#f59e0b', `NEED ${planet.requiresLocks - locks} MORE RELAY`, 2.0);
-    audio.playHazard();
-    return false;
+    fx.spawnCallout(planet.x, planet.y - 48, `ARCHIVE LOCKED (${locks}/3)`, '#f97316', 'SYNCHRONIZE 3 RELAYS FIRST', 2.0, 20);
+    audio.playHazardHit();
+    return;
   }
   if (planet.requiresShieldLevel > (upgrades.hull ?? 0)) {
-    fx.spawnCallout(planet.x, planet.y - 72, 'EXTREME THERMAL HAZARD', '#f97316', 'INSTALL HULL PLATING MK-I TO LAND', 2.2);
-    audio.playHazard();
-    return false;
+    fx.spawnCallout(planet.x, planet.y - 48, 'EXTREME THERMAL HAZARD', '#f97316', 'INSTALL THERMAL HULL MK-I [U]', 2.2, 20);
+    audio.playHazardHit();
+    return;
   }
-
   planet.visited = true;
   planet.scanned = true;
-  let surf = surfaceCache.get(planet.id);
-  if (!surf) {
-    surf = createPlanetSurface(planet);
-    surfaceCache.set(planet.id, surf);
+  if (!surfaceCache.has(planet.id)) {
+    surfaceCache.set(planet.id, createPlanetSurface(planet));
   }
-  surf.rover.x = surf.lander.x + 86;
-  surf.rover.y = surf.lander.y + 18;
-  surf.rover.vx = 0;
-  surf.rover.vy = 0;
-  currentSurface = surf;
-  activeExtractNodeId = null;
+  currentSurface = surfaceCache.get(planet.id);
+  currentSurface.rover.x = currentSurface.lander.x + 88;
+  currentSurface.rover.y = currentSurface.lander.y + 18;
+  currentSurface.rover.vx = 0;
+  currentSurface.rover.vy = 0;
   fx.clearAll();
   mode = MODE_SURFACE;
-  audio.setModeAmbience('surface');
-  audio.playUiClick();
-  fx.spawnCallout(surf.rover.x, surf.rover.y - 34, `TOUCHDOWN: ${planet.name}`, '#34d399', 'DEPLOYING M.A.R.V. PATHFINDER', 2.2);
-  persistNow('LANDED · SAVED');
-  return true;
+  audio.playLanding();
+  hud.announce(`Landed on ${planet.name}`);
+  persistNow('LANDED');
 }
 
-function returnToOrbit() {
+function ascendToOrbit() {
   if (!currentSurface) return;
-  const refined = refineCargoToShip(econ);
-  const pid = currentSurface.planetId;
-  const p = spaceWorld.state.planets.find((item) => item.id === pid);
-  if (p) {
-    p.collectedSites = currentSurface.nodes.filter((n) => n.collected).length;
-    spaceWorld.state.ship.x = p.x + p.radius + 38;
-    spaceWorld.state.ship.y = p.y;
+  const planet = spaceWorld.state.planets.find((p) => p.id === currentSurface.planetId);
+  if (planet) {
+    planet.collectedSites = currentSurface.nodes.filter((n) => n.collected).length;
+    spaceWorld.state.ship.x = planet.x + Math.cos(planet.angle) * (planet.radius * 1.45);
+    spaceWorld.state.ship.y = planet.y + Math.sin(planet.angle) * (planet.radius * 1.45);
     spaceWorld.state.ship.vx = 0;
     spaceWorld.state.ship.vy = 0;
-    spaceWorld.state.cameraX = spaceWorld.state.ship.x;
-    spaceWorld.state.cameraY = spaceWorld.state.ship.y;
   }
-  currentSurface = null;
-  activeExtractNodeId = null;
+  const gained = refineCargoToShip(econ, log);
   fx.clearAll();
+  currentSurface = null;
   mode = MODE_SPACE;
-  audio.setModeAmbience('space');
-  audio.playCollect();
-  if (refined > 0) {
-    fx.spawnCallout(spaceWorld.state.ship.x, spaceWorld.state.ship.y - 34, `ORBITAL ASCENT · +${refined} MIN REFINED`, '#38bdf8', 'CARGO BAY CLEARED', 2.2);
+  audio.playLanding();
+  if (planet && gained > 0) {
+    fx.spawnCallout(planet.x, planet.y - 54, 'CARGO REFINED IN ORBIT', '#34d399', `+${gained} MINERALS STORED`, 2.4, 20);
   }
-  persistNow('ORBIT · SAVED');
+  persistNow('ORBIT SYNC');
 }
 
-function getHudSnapshot() {
-  const routeInfo = mode === MODE_SPACE ? spaceWorld.estimateRoute(spaceWorld.state.selectedId, econ, upgrades) : null;
-  return {
+function handlePrimaryContextAction() {
+  audio.unlock();
+  if (mode === MODE_SPACE) {
+    const orbId = spaceWorld.state.ship.orbitCandidateId;
+    if (orbId) {
+      const planet = spaceWorld.state.planets.find((p) => p.id === orbId);
+      if (planet) landOnPlanet(planet);
+      return;
+    }
+    const anomId = spaceWorld.state.ship.nearestAnomalyId;
+    if (anomId) {
+      const anom = spaceWorld.state.anomalies.find((a) => a.id === anomId);
+      if (anom && !anom.salvaged) {
+        anom.scanned = true;
+        anom.salvaged = true;
+        econ.minerals += anom.rewardMinerals;
+        econ.data += anom.rewardData;
+        econ.fuel = Math.min(econ.maxFuel, econ.fuel + anom.rewardFuel);
+        recordDiscovery(log, anom.discoveryId, econ.cycles);
+        audio.playDiscovery(false);
+        fx.spawnCallout(anom.x, anom.y - 34, `${anom.name} SALVAGED`, '#fbbf24', `+${anom.rewardMinerals} MIN · +${anom.rewardData} DATA`, 2.5, 16);
+        persistNow('SALVAGED');
+      }
+    }
+  } else if (mode === MODE_SURFACE && currentSurface) {
+    if (currentSurface.rover.nearLander) {
+      ascendToOrbit();
+    } else if (!currentSurface.rover.nearNodeId) {
+      const distLZ = Math.hypot(currentSurface.lander.x - currentSurface.rover.x, currentSurface.lander.y - currentSurface.rover.y);
+      if (distLZ > 120) {
+        fx.spawnCallout(currentSurface.rover.x, currentSurface.rover.y - 42, 'DRIVE TO LZ-ALPHA LANDER', '#7dd3fc', `${Math.round(distLZ)} m REMAINING`, 1.6);
+      } else {
+        ascendToOrbit();
+      }
+    } else {
+      pendingInteract = true;
+    }
+  }
+}
+
+function handleScanAction() {
+  audio.unlock();
+  if (mode === MODE_SPACE) {
+    const res = triggerSpaceScan(spaceWorld, econ, upgrades, log, fx);
+    if (res.triggered) audio.playScan();
+  } else if (mode === MODE_SURFACE && currentSurface) {
+    const ok = triggerSurfaceScan(currentSurface, econ, upgrades, fx, log);
+    if (ok) audio.playScan();
+  }
+}
+
+function startNewExpedition() {
+  audio.unlock();
+  clearSavedExpedition();
+  econ = createEconomyState();
+  upgrades = createUpgradesState();
+  syncEconomyFromUpgrades(econ, upgrades);
+  log = createDiscoveryLog();
+  fx.clearAll();
+  surfaceCache = new Map();
+  surfaceScene3D.resetCache();
+  currentSurface = null;
+  spaceWorld.resetPositions();
+  mode = MODE_SPACE;
+  saveStatusText = 'NEW EXPEDITION';
+  audio.playUiClick();
+  persistNow('LAUNCHED');
+}
+
+const hud = createHudConsole({
+  getSnapshot: () => ({
     mode,
     econ,
     upgrades,
     log,
     spaceState: spaceWorld.state,
-    currentSurface,
-    routeInfo,
-    saveStatusText,
-    hasSave: hasSavedExpedition(),
-  };
-}
-
-const hud = createHudConsole({
-  startNew: () => {
+    surface: currentSurface,
+    saveStatus: saveStatusText,
+  }),
+  startNew: startNewExpedition,
+  resumeSaved: () => {
     audio.unlock();
-    audio.playUiClick();
-    clearSavedExpedition();
-    econ = createEconomyState();
-    upgrades = createUpgradesState();
-    log = createDiscoveryLog();
-    fx.clearAll();
-    surfaceCache = new Map();
-    spaceWorld = createSpaceWorld(createSeededRng(worldSeed));
-    currentSurface = null;
-    activeExtractNodeId = null;
-    mode = MODE_SPACE;
-    audio.setModeAmbience('space');
-    fx.spawnCallout(spaceWorld.state.ship.x, spaceWorld.state.ship.y - 36, 'EXPEDITION LAUNCHED', '#38bdf8', 'SCAN OR FLY TO HELIOS-4', 2.4);
-    persistNow('NEW LOG SAVED');
-  },
-  resumeSave: () => {
-    audio.unlock();
-    audio.playUiClick();
-    if (!restoreFromSave()) {
-      mode = MODE_SPACE;
-    }
-  },
-  toggleModal: (name) => {
-    audio.unlock();
-    audio.playUiClick();
-    if (mode === MODE_TITLE || mode === MODE_VICTORY) return;
-    hud.openModal(name, getHudSnapshot());
+    if (restoreFromSave()) audio.playUiClick();
+    else startNewExpedition();
   },
   selectAndEngage: (targetId) => {
-    audio.unlock();
-    audio.playUiClick();
     spaceWorld.state.selectedId = targetId;
-    if (mode === MODE_SPACE) {
-      spaceWorld.state.autopilotActive = true;
-    }
-  },
-  buyUpgrade: (upgradeId) => {
-    audio.unlock();
-    const newLevel = purchaseUpgrade(econ, upgrades, upgradeId);
-    if (newLevel !== null) {
-      audio.playUpgrade();
-      persistNow('UPGRADE SAVED');
-      hud.update(getHudSnapshot());
-    }
-  },
-  primaryContextAction: () => {
-    audio.unlock();
-    pendingInteract = true;
-  },
-  scanAction: () => {
-    audio.unlock();
-    pendingScan = true;
-  },
-  autopilotAction: () => {
-    audio.unlock();
+    if (mode === MODE_SPACE) spaceWorld.state.autopilotActive = true;
     audio.playUiClick();
+  },
+  purchaseUpgrade: (id) => {
+    if (purchaseUpgrade(econ, upgrades, id)) {
+      audio.playUpgrade();
+      persistNow('UPGRADED');
+    }
+  },
+  triggerPrimary: handlePrimaryContextAction,
+  triggerScan: handleScanAction,
+  toggleAutopilot: () => {
     if (mode === MODE_SPACE) {
       spaceWorld.state.autopilotActive = !spaceWorld.state.autopilotActive;
+      audio.playUiClick();
     } else if (mode === MODE_SURFACE && currentSurface) {
-      currentSurface.rover.x = currentSurface.lander.x + 86;
+      currentSurface.rover.x = currentSurface.lander.x + 88;
       currentSurface.rover.y = currentSurface.lander.y + 18;
       currentSurface.rover.vx = 0;
       currentSurface.rover.vy = 0;
-      fx.spawnCallout(currentSurface.rover.x, currentSurface.rover.y - 28, 'RECALLED TO LANDER', '#38bdf8', '', 1.4);
+      audio.playUiClick();
     }
   },
   synthFuel: () => {
-    audio.unlock();
-    if (synthesizeFieldFuel(econ)) {
-      audio.playCollect();
-      persistNow('FUEL SYNTH SAVED');
+    if (synthesizeFieldFuel(econ, log)) {
+      audio.playUpgrade();
+      persistNow('FUEL SYNTH');
     }
   },
   patchHull: () => {
-    audio.unlock();
-    if (emergencyPatchHull(econ)) {
+    if (emergencyPatchHull(econ, log)) {
       audio.playUpgrade();
-      persistNow('HULL PATCH SAVED');
+      persistNow('HULL PATCH');
     }
   },
-  toggleMute: () => {
-    audio.unlock();
-    audio.setMuted(!audio.isMuted());
-    hud.syncAudioLabels(audio.isMuted(), audio.getVolume());
+  toggleAudio: () => {
+    const nextMuted = !audio.isMuted();
+    audio.setMuted(nextMuted);
+    hud.updateAudioButton(nextMuted);
   },
-  setVolume: (v) => {
-    audio.unlock();
-    audio.setVolume(v);
-    hud.syncAudioLabels(audio.isMuted(), audio.getVolume());
-  },
-  saveNow: () => {
-    audio.unlock();
-    audio.playUiClick();
-    persistNow('MANUAL SAVE OK');
-  },
-  continueAfterVictory: () => {
-    audio.unlock();
-    audio.playUiClick();
-    if (currentSurface) mode = MODE_SURFACE;
-    else mode = MODE_SPACE;
-  },
+  setVolume: (v) => audio.setVolume(v),
+  saveNow: () => persistNow('MANUAL SAVE'),
+  continueAfterVictory: () => { mode = MODE_SPACE; },
 });
 
-function readDirectionalInput() {
-  let x = 0;
-  let y = 0;
-  if (keys.has('KeyA') || keys.has('ArrowLeft')) x -= 1;
-  if (keys.has('KeyD') || keys.has('ArrowRight')) x += 1;
-  if (keys.has('KeyW') || keys.has('ArrowUp')) y -= 1;
-  if (keys.has('KeyS') || keys.has('ArrowDown')) y += 1;
-  return { x, y };
-}
-
-function handleImmediateTriggers() {
-  if (pendingScan) {
-    pendingScan = false;
-    if (mode === MODE_SPACE) {
-      const res = triggerSpaceScan(spaceWorld, econ, upgrades, log, fx);
-      if (res.triggered) audio.playScanPulse();
-    } else if (mode === MODE_SURFACE && currentSurface) {
-      if (triggerSurfaceScan(currentSurface, econ, upgrades, fx)) {
-        audio.playScanPulse();
-      }
-    }
-  }
-
-  if (pendingInteract) {
-    pendingInteract = false;
-    if (mode === MODE_SPACE) {
-      const pid = spaceWorld.state.ship.orbitCandidateId;
-      const aid = spaceWorld.state.ship.nearestAnomalyId;
-      if (pid) {
-        const target = spaceWorld.state.planets.find((p) => p.id === pid);
-        if (target) landOnPlanet(target);
-      } else if (aid) {
-        const anom = spaceWorld.state.anomalies.find((a) => a.id === aid);
-        if (anom && !anom.salvaged) {
-          anom.scanned = true;
-          anom.salvaged = true;
-          econ.minerals += anom.rewardMinerals;
-          econ.data += anom.rewardData;
-          econ.fuel = Math.min(econ.maxFuel, econ.fuel + anom.rewardFuel);
-          recordDiscovery(log, anom.discoveryId, econ.cycles);
-          audio.playDiscovery();
-          fx.spawnCallout(anom.x, anom.y - 26, anom.name, '#fbbf24', `+${anom.rewardMinerals} MIN · +${anom.rewardData} DATA`, 2.4);
-          persistNow('SALVAGE SAVED');
-        }
-      }
-    } else if (mode === MODE_SURFACE && currentSurface) {
-      const rover = currentSurface.rover;
-      if (rover.nearNodeId) {
-        activeExtractNodeId = rover.nearNodeId;
-      } else if (rover.nearLander) {
-        returnToOrbit();
-      } else if (Math.hypot(rover.x - currentSurface.lander.x, rover.y - currentSurface.lander.y) > 74 && !rover.nearNodeId) {
-        // Primary HUD button when clicked away from lander returns cleanly on second click or warns
-        returnToOrbit();
-      }
-    }
-  }
-}
+hud.setResumeAvailable(hasSavedExpedition());
 
 function stepSimulation(dt) {
-  if (hud.getActiveModal() !== null) return;
-
-  if (mode === MODE_TITLE) {
-    spaceWorld.stepOrbits(dt);
-    return;
-  }
-
-  handleImmediateTriggers();
+  if (mode === MODE_TITLE || mode === MODE_VICTORY || hud.isModalOpen()) return;
+  let ix = 0;
+  let iy = 0;
+  if (keys.has('KeyA') || keys.has('ArrowLeft')) ix -= 1;
+  if (keys.has('KeyD') || keys.has('ArrowRight')) ix += 1;
+  if (keys.has('KeyW') || keys.has('ArrowUp')) iy -= 1;
+  if (keys.has('KeyS') || keys.has('ArrowDown')) iy += 1;
 
   if (mode === MODE_SPACE) {
-    const dir = readDirectionalInput();
-    const overdrive = keys.has('Space');
-    spaceWorld.stepSpace(dt, dir, overdrive, econ, upgrades, fx);
-    const newlyFound = stepSpaceScan(spaceWorld, econ, upgrades, log, fx, dt);
-    for (const found of newlyFound) {
-      if (found.kind === 'anomaly') {
-        audio.playDiscovery();
-        persistNow('ANOMALY SAVED');
-      } else {
-        audio.playCollect();
-      }
-    }
-    fx.step(dt);
-  } else if (mode === MODE_SURFACE && currentSurface) {
-    const dir = readDirectionalInput();
-    const brake = keys.has('Space');
-
-    // Auto-latch extraction when player tapped [E] or keeps [E] held while standing by target node
-    const rover = currentSurface.rover;
-    if (activeExtractNodeId && rover.nearNodeId !== activeExtractNodeId) {
-      activeExtractNodeId = null;
-    }
-    const wantsExtract = keys.has('KeyE') || Boolean(activeExtractNodeId);
-
-    stepSurface(currentSurface, dt, dir, brake, wantsExtract, econ, upgrades, log, fx, {
-      onCollect: (node, logEntry) => {
-        activeExtractNodeId = null;
-        const p = spaceWorld.state.planets.find((item) => item.id === currentSurface.planetId);
-        if (p) p.collectedSites = currentSurface.nodes.filter((n) => n.collected).length;
-
-        if (node.isNexus) {
-          audio.playVictory();
-          mode = MODE_VICTORY;
-          persistNow('ARCHIVE RESTORED');
-        } else if (logEntry || node.isRelay) {
-          audio.playDiscovery();
-          persistNow('DISCOVERY SAVED');
-        } else {
-          audio.playCollect();
-          persistNow('SAMPLE SAVED');
-        }
-      },
+    spaceWorld.stepSpace(dt, { x: ix, y: iy }, keys.has('Space'), econ, upgrades, fx, {
+      onHazard: () => audio.playHazardHit(),
+      onSlingshot: () => audio.playSlingshot(),
+    }, log);
+    stepSpaceScan(spaceWorld, econ, upgrades, log, fx, dt, {
+      onDiscovery: (isR) => { audio.playDiscovery(isR); persistNow('SURVEYED'); },
+      onScanHit: () => audio.playUiClick(),
     });
-    fx.step(dt);
+    if (pendingScan) {
+      pendingScan = false;
+      handleScanAction();
+    }
+    if (pendingInteract) {
+      pendingInteract = false;
+      handlePrimaryContextAction();
+    }
+  } else if (mode === MODE_SURFACE && currentSurface) {
+    const wantsInteract = keys.has('KeyE') || pendingInteract;
+    stepSurface(currentSurface, dt, { x: ix, y: iy }, keys.has('Space'), wantsInteract, econ, upgrades, log, fx, {
+      onHazard: () => audio.playHazardHit(),
+      onExtractTick: () => { if (Math.random() < 0.25) audio.playExtractTick(); },
+      onDiscovery: (isRelay) => { audio.playDiscovery(isRelay); persistNow('EXCAVATED'); },
+      onVictory: () => { mode = MODE_VICTORY; audio.playVictory(); persistNow('COMPLETE'); },
+    });
+    if (pendingInteract && currentSurface?.rover.nearLander) {
+      pendingInteract = false;
+      ascendToOrbit();
+      return;
+    }
+    pendingInteract = false;
+    if (pendingScan) {
+      pendingScan = false;
+      handleScanAction();
+    }
   }
+  fx.step(dt);
 }
 
-function renderFrame() {
-  resizeCanvas();
-  const dpr = window.devicePixelRatio || 1;
-  const cssW = canvas.width / dpr;
-  const cssH = canvas.height / dpr;
+let extractSoundTimer = 0;
+function renderCurrentFrame(dt) {
+  const renderCallback = (scn, cam, flash) => {
+    bloomPipeline.render(scn, cam, flash);
+    if (mode === MODE_SURFACE && currentSurface) {
+      const tags = vfx3D.projectSurfaceCallouts(cam, window.innerWidth, window.innerHeight, currentSurface, fx.callouts);
+      hud.updateWorldCallouts(tags);
+    } else {
+      const tags = vfx3D.projectSpaceCallouts(cam, window.innerWidth, window.innerHeight, spaceWorld.state, fx.callouts);
+      hud.updateWorldCallouts(tags);
+    }
+  };
 
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   if (mode === MODE_SURFACE && currentSurface) {
-    surfaceRenderer.render(ctx, cssW, cssH, currentSurface, fx);
+    surfaceScene3D.syncAndRender(currentSurface, fx, dt, renderCallback);
   } else {
-    const routeInfo = mode === MODE_SPACE ? spaceWorld.estimateRoute(spaceWorld.state.selectedId, econ, upgrades) : null;
-    spaceRenderer.render(ctx, cssW, cssH, spaceWorld.state, econ, upgrades, fx, routeInfo);
+    spaceScene3D.syncAndRender(spaceWorld.state, econ, upgrades, dt, renderCallback);
   }
-  hud.update(getHudSnapshot());
+
+  const bStats = bloomPipeline.getStats();
+  window.__RENDERER_DIAGNOSTICS__ = {
+    calls: bStats.calls || renderer.info.render.calls,
+    triangles: bStats.triangles || renderer.info.render.triangles,
+    geometries: bStats.geometries || renderer.info.memory.geometries,
+    textures: bStats.textures || renderer.info.memory.textures,
+    webgl2: Boolean(renderer.capabilities.isWebGL2),
+  };
+
+  hud.sync({
+    mode,
+    econ,
+    upgrades,
+    log,
+    spaceState: spaceWorld.state,
+    surface: currentSurface,
+    saveStatus: saveStatusText,
+  });
+  void extractSoundTimer;
 }
 
-// Input Listeners
 window.addEventListener('keydown', (e) => {
-  audio.unlock();
-  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
-    e.preventDefault();
-  }
+  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
   keys.add(e.code);
+  if (e.repeat) return;
 
   if (mode === MODE_TITLE) {
-    if (e.code === 'Enter' || e.code === 'Space') {
-      document.getElementById('btn-start-new').click();
-    }
+    if (e.code === 'Enter' || e.code === 'Space') startNewExpedition();
     return;
   }
-
   if (e.code === 'Escape') {
-    if (hud.getActiveModal()) hud.closeAllModals();
-    else if (mode !== MODE_VICTORY) hud.openModal('pause', getHudSnapshot());
+    hud.openModal('pause', { mode, econ, upgrades, log, spaceState: spaceWorld.state, surface: currentSurface, saveStatus: saveStatusText });
     return;
   }
+  if (e.code === 'KeyM') hud.openModal('atlas', { mode, econ, upgrades, log, spaceState: spaceWorld.state, surface: currentSurface, saveStatus: saveStatusText });
+  if (e.code === 'KeyU') hud.openModal('upgrades', { mode, econ, upgrades, log, spaceState: spaceWorld.state, surface: currentSurface, saveStatus: saveStatusText });
+  if (e.code === 'KeyL') hud.openModal('codex', { mode, econ, upgrades, log, spaceState: spaceWorld.state, surface: currentSurface, saveStatus: saveStatusText });
 
-  if (e.code === 'KeyM' && !e.repeat) {
-    hud.openModal('atlas', getHudSnapshot());
-    return;
-  }
-  if (e.code === 'KeyU' && !e.repeat) {
-    hud.openModal('upgrades', getHudSnapshot());
-    return;
-  }
-  if (e.code === 'KeyL' && !e.repeat) {
-    hud.openModal('codex', getHudSnapshot());
-    return;
-  }
-
-  if (hud.getActiveModal() !== null) return;
-
-  if (e.code === 'KeyF' && !e.repeat) {
-    pendingScan = true;
-  }
-  if (e.code === 'KeyE' && !e.repeat) {
-    pendingInteract = true;
+  if (hud.isModalOpen()) return;
+  if (e.code === 'KeyF') pendingScan = true;
+  if (e.code === 'KeyE') {
+    if (mode === MODE_SPACE) handlePrimaryContextAction();
+    else if (mode === MODE_SURFACE && currentSurface?.rover.nearLander && !currentSurface?.rover.nearNodeId) ascendToOrbit();
   }
 });
 
-window.addEventListener('keyup', (e) => {
-  keys.delete(e.code);
+window.addEventListener('keyup', (e) => keys.delete(e.code));
+
+let isDragging = false;
+let dragMoved = false;
+let lastMouseX = 0;
+let lastMouseY = 0;
+
+canvas.addEventListener('pointerdown', (e) => {
+  isDragging = true;
+  dragMoved = false;
+  lastMouseX = e.clientX;
+  lastMouseY = e.clientY;
 });
 
-window.addEventListener('blur', () => {
-  keys.clear();
+window.addEventListener('pointermove', (e) => {
+  if (!isDragging || mode !== MODE_SPACE) return;
+  const dx = e.clientX - lastMouseX;
+  const dy = e.clientY - lastMouseY;
+  if (Math.hypot(dx, dy) > 3) dragMoved = true;
+  spaceWorld.state.cameraYaw += dx * 0.006;
+  spaceWorld.state.cameraPitch = Math.max(0.28, Math.min(1.25, spaceWorld.state.cameraPitch + dy * 0.005));
+  lastMouseX = e.clientX;
+  lastMouseY = e.clientY;
 });
 
-canvas.addEventListener('mousedown', (e) => {
+window.addEventListener('pointerup', (e) => {
+  if (!isDragging) return;
+  isDragging = false;
+  if (dragMoved || mode !== MODE_SPACE || hud.isModalOpen()) return;
   audio.unlock();
-  if (mode !== MODE_SPACE || hud.getActiveModal() !== null) return;
   const rect = canvas.getBoundingClientRect();
-  const mx = e.clientX - rect.left;
-  const my = e.clientY - rect.top;
-  const wx = (mx - rect.width / 2) / spaceWorld.state.zoom + spaceWorld.state.cameraX;
-  const wy = (my - rect.height / 2) / spaceWorld.state.zoom + spaceWorld.state.cameraY;
-
-  for (const p of spaceWorld.state.planets) {
-    if (Math.hypot(wx - p.x, wy - p.y) <= p.radius + 30) {
-      const same = spaceWorld.state.selectedId === p.id;
-      spaceWorld.state.selectedId = p.id;
-      if (same) spaceWorld.state.autopilotActive = !spaceWorld.state.autopilotActive;
-      audio.playUiClick();
-      return;
-    }
-  }
-  for (const a of spaceWorld.state.anomalies) {
-    if (Math.hypot(wx - a.x, wy - a.y) <= a.radius + 24) {
-      const same = spaceWorld.state.selectedId === a.id;
-      spaceWorld.state.selectedId = a.id;
-      if (same) spaceWorld.state.autopilotActive = !spaceWorld.state.autopilotActive;
-      audio.playUiClick();
-      return;
-    }
+  const ndcX = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+  const ndcY = -(((e.clientY - rect.top) / rect.height) * 2 - 1);
+  const picked = spaceScene3D.pickTargetFromScreen(ndcX, ndcY, spaceWorld.state);
+  if (picked) {
+    spaceWorld.state.selectedId = picked;
+    audio.playUiClick();
   }
 });
 
 canvas.addEventListener('wheel', (e) => {
-  if (mode !== MODE_SPACE || hud.getActiveModal() !== null) return;
+  if (mode !== MODE_SPACE) return;
   e.preventDefault();
-  const factor = e.deltaY > 0 ? 0.92 : 1.08;
-  spaceWorld.state.zoom = Math.max(0.46, Math.min(1.35, spaceWorld.state.zoom * factor));
+  const factor = e.deltaY > 0 ? 0.91 : 1.09;
+  spaceWorld.state.zoom = Math.max(0.45, Math.min(1.65, spaceWorld.state.zoom * factor));
 }, { passive: false });
 
-window.addEventListener('resize', () => {
-  resizeCanvas();
-  renderFrame();
-});
-
-// Deterministic testing & Playwright QA hooks
-window.render_game_to_text = () =>
-  buildTextSnapshot({ mode, econ, upgrades, log, spaceWorld, currentSurface });
-
-window.advanceTime = (ms) => {
-  const steps = Math.max(1, Math.round(ms / (1000 / 60)));
-  for (let i = 0; i < steps; i += 1) {
-    stepSimulation(SIM_STEP);
-  }
-  renderFrame();
-};
-
-// Boot sequence: ?shot= renders deterministic scene; normal boot starts live animation loop.
-hud.syncAudioLabels(audio.isMuted(), audio.getVolume());
+window.addEventListener('resize', handleResize);
+handleResize();
 
 if (shotParam) {
   stageShotScene(shotParam, {
@@ -609,35 +546,34 @@ if (shotParam) {
     upgrades,
     log,
     fx,
-    setMode: (m) => {
-      mode = m;
-    },
-    setSurface: (s) => {
-      currentSurface = s;
-    },
-    getSurface: () => currentSurface,
+    setMode: (m) => { mode = m; },
+    setSurface: (s) => { currentSurface = s; },
   });
-  let painted = 0;
-  const paintShot = () => {
-    renderFrame();
-    painted += 1;
-    if (painted < 2) requestAnimationFrame(paintShot);
-    else window.__shotReady = true;
-  };
-  requestAnimationFrame(paintShot);
-} else {
-  let accumulator = 0;
-  let lastTime = performance.now();
-  const loop = (now) => {
-    requestAnimationFrame(loop);
-    const frameDt = Math.min(0.25, (now - lastTime) / 1000);
-    lastTime = now;
-    accumulator += frameDt;
-    while (accumulator >= SIM_STEP) {
+}
+
+window.render_game_to_text = () => buildTextSnapshot({ mode, econ, upgrades, log, spaceWorld, currentSurface });
+window.advanceTime = (ms) => {
+  const steps = Math.max(1, Math.round(ms / (SIM_STEP * 1000)));
+  for (let i = 0; i < steps; i += 1) stepSimulation(SIM_STEP);
+  renderCurrentFrame(SIM_STEP);
+};
+
+let lastTime = performance.now();
+let acc = 0;
+function loop(now) {
+  const frameDt = Math.min(0.05, Math.max(0, (now - lastTime) / 1000));
+  lastTime = now;
+  if (!shotParam) {
+    acc += frameDt;
+    while (acc >= SIM_STEP) {
       stepSimulation(SIM_STEP);
-      accumulator -= SIM_STEP;
+      acc -= SIM_STEP;
     }
-    renderFrame();
-  };
+    if (Math.floor(spaceWorld.state.time * 0.25) > Math.floor((spaceWorld.state.time - frameDt) * 0.25)) {
+      persistNow('AUTO-SAVED');
+    }
+  }
+  renderCurrentFrame(frameDt);
   requestAnimationFrame(loop);
 }
+requestAnimationFrame(loop);

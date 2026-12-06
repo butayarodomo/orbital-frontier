@@ -1,18 +1,20 @@
-// Core constants, JPL-inspired deep-space palette inks, physics tuning, and world scales.
+// Core instrumentation inks, 3D scale mappings, physics constants, and expedition state enums.
 
 export const SIM_STEP = 1 / 60;
-export const SPACE_RADIUS = 2250;
+export const SPACE_RADIUS = 2300;
+export const SPACE_TO_3D = 0.085;
 export const SURFACE_WIDTH = 2400;
 export const SURFACE_HEIGHT = 1700;
+export const SURFACE_TO_3D = 0.095;
 
 export const PALETTE = {
-  spaceVoid: '#050811',
-  spaceDeep: '#091020',
-  panelBg: '#0c1424',
-  panelBorder: '#243652',
-  inkPrimary: '#edf2f7',
-  inkSecondary: '#94a8c4',
-  inkMuted: '#5b6f8c',
+  spaceVoid: '#04070f',
+  spaceDeep: '#09111f',
+  panelBg: 'rgba(7, 12, 24, 0.80)',
+  cardBg: 'rgba(13, 21, 38, 0.88)',
+  inkPrimary: '#f1f5f9',
+  inkSecondary: '#9cb0cc',
+  inkMuted: '#637894',
   cyanSignal: '#38bdf8',
   cyanBright: '#7dd3fc',
   amberKapton: '#f59e0b',
@@ -24,33 +26,36 @@ export const PALETTE = {
 };
 
 export const SHIP_TUNING = {
-  baseThrust: 235,
+  baseThrust: 245,
   overdriveMult: 1.85,
-  turnSpeed: 3.1,
+  turnSpeed: 3.3,
   linearDrag: 0.985,
-  maxSpeed: 340,
-  fuelPerSecondThrust: 2.35,
-  fuelPerSecondOverdrive: 6.2,
-  energyRegenPerSec: 3.4,
+  maxSpeed: 355,
+  fuelPerSecondThrust: 2.25,
+  fuelPerSecondOverdrive: 6.0,
+  energyRegenPerSec: 3.8,
   scanEnergyCost: 14,
-  overdriveEnergyCostPerSec: 9,
+  overdriveEnergyCostPerSec: 8.5,
   solarHarvestInnerR: 175,
   solarHarvestOuterR: 350,
-  solarFuelPerSec: 6.5,
-  solarEnergyPerSec: 18,
+  solarFuelPerSec: 6.8,
+  solarEnergyPerSec: 20,
   solarBurnHullPerSec: 14,
-  orbitRadiusMult: 1.85,
+  orbitRadiusMult: 1.9,
+  slingshotMinDist: 70,
+  slingshotMaxDist: 165,
+  slingshotBoostVel: 65,
 };
 
 export const ROVER_TUNING = {
-  baseAccel: 420,
-  maxSpeed: 195,
-  turnSpeed: 3.4,
+  baseAccel: 430,
+  maxSpeed: 205,
+  turnSpeed: 3.6,
   groundDrag: 0.89,
-  iceDrag: 0.965,
+  iceDrag: 0.964,
   scanEnergyCost: 12,
-  extractEnergyPerSec: 7.5,
-  extractDurationSec: 0.95,
+  extractEnergyPerSec: 7.0,
+  extractDurationSec: 0.9,
   roverRadius: 18,
 };
 
@@ -59,4 +64,4 @@ export const MODE_SPACE = 'space';
 export const MODE_SURFACE = 'surface';
 export const MODE_VICTORY = 'victory';
 
-export const SAVE_STORAGE_KEY = 'orbital_frontier_echoes_save_v1';
+export const SAVE_STORAGE_KEY = 'orbital_frontier_echoes_3d_v2';

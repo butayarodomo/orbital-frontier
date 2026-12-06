@@ -1,8 +1,10 @@
-// Resource economy, cargo refining, emergency fabrication, and hazard damage calculations.
+// Resource economy, cargo refining, emergency fabrication, hazard damage, & discovery perks.
+
+import { hasDiscoveryPerk } from '../world/discoveryCodex.js';
 
 export function createEconomyState() {
   return {
-    fuel: 92,
+    fuel: 94,
     maxFuel: 100,
     energy: 100,
     maxEnergy: 100,
@@ -22,6 +24,7 @@ export function createEconomyState() {
     },
     archiveRestored: false,
     shieldRating: 0,
+    slingshotCharges: 0,
   };
 }
 
@@ -48,8 +51,9 @@ export function addSurfaceCargo(econ, minerals, data, cargoMass) {
   };
 }
 
-export function refineCargoToShip(econ) {
-  const refinedMinerals = econ.cargoMinerals;
+export function refineCargoToShip(econ, log = null) {
+  const bonus = hasDiscoveryPerk(log, 'mineralRefineBoost') ? 1.1 : 1.0;
+  const refinedMinerals = Math.round(econ.cargoMinerals * bonus);
   econ.minerals += refinedMinerals;
   econ.cargo = 0;
   econ.cargoMinerals = 0;
@@ -57,24 +61,27 @@ export function refineCargoToShip(econ) {
   return refinedMinerals;
 }
 
-export function synthesizeFieldFuel(econ) {
+export function synthesizeFieldFuel(econ, log = null) {
   if (econ.minerals < 6 || econ.energy < 22 || econ.fuel >= econ.maxFuel) return false;
+  const mult = hasDiscoveryPerk(log, 'fuelSynthBoost') ? 1.2 : 1.0;
   econ.minerals -= 6;
   econ.energy -= 22;
-  econ.fuel = Math.min(econ.maxFuel, econ.fuel + 26);
+  econ.fuel = Math.min(econ.maxFuel, econ.fuel + Math.round(26 * mult));
   return true;
 }
 
-export function emergencyPatchHull(econ) {
+export function emergencyPatchHull(econ, log = null) {
   if (econ.minerals < 8 || econ.energy < 15 || econ.hull >= econ.maxHull) return false;
+  const mult = hasDiscoveryPerk(log, 'hullPatchBoost') ? 1.25 : 1.0;
   econ.minerals -= 8;
   econ.energy -= 15;
-  econ.hull = Math.min(econ.maxHull, econ.hull + 28);
+  econ.hull = Math.min(econ.maxHull, econ.hull + Math.round(28 * mult));
   return true;
 }
 
-export function applyHazardDamage(econ, rawDamage) {
-  const mitigation = Math.max(0.35, 1 - econ.shieldRating * 0.24);
+export function applyHazardDamage(econ, rawDamage, log = null) {
+  const perkMit = hasDiscoveryPerk(log, 'armorResonance') ? 0.82 : 1.0;
+  const mitigation = Math.max(0.32, (1 - econ.shieldRating * 0.24) * perkMit);
   const actual = Math.max(1, rawDamage * mitigation);
   econ.hull = Math.max(12, econ.hull - actual);
   return actual;

@@ -8,7 +8,7 @@
 
 **Title:** *ORBITAL FRONTIER — ECHOES OF THE FIRST LIGHT*  
 **Genre:** Deep-Space Exploration Adventure, Planetary Rover Expedition, Scientific Discovery & Resource Progression  
-**Target Platform:** Offline Desktop Browser (static HTML5 Canvas 2D + ES Modules + Web Audio API)
+**Target Platform:** Offline Desktop Browser (Three.js r170 WebGL2 + HDR Bloom + ES Modules + Web Audio API)
 
 Players command humanity's final deep-space survey vessel, **USV Aurelion**, and its articulated planetary rover, **M.A.R.V. Pathfinder**, across the uncharted **Cygnus-Prime** star system. Blending inertial Newtonian-assisted spaceflight with multi-biome surface exploration, players balance propellant, energy, hull integrity, and cargo weight to triangulate three ancient planetary relays and awaken **The Silent Archive**.
 
@@ -63,8 +63,9 @@ Each world features dedicated procedural terrain generation, custom color gradin
 ## 7. Discovery System
 
 Sixteen handcrafted scientific discoveries span `SIGNAL`, `MINERAL`, `BIO`, `RELIC`, `FIRST LIGHT RELAY`, and `ARCHIVE` classifications. Every discovery triggers:
-- Non-overlapping in-world diagnostic callouts showing exact mineral, data, fuel, or relay rewards.
-- A persistent **Expedition Discovery Log** entry in the right console rail (`DISCOVERY LOG`) showing classification badge, cycle timestamp, scientific description, and reward breakdown.
+- Non-overlapping in-world diagnostic callouts projected cleanly from 3D world space onto the HUD showing mineral, data, fuel, or relay rewards.
+- A persistent **Expedition Discovery Log** entry in the top-right console rail (`DISCOVERY LOG`) showing classification badge, cycle timestamp, active expedition perk, and reward breakdown.
+- Active permanent telemetry/mechanics perks tracked via `effectsState.js` (scan energy discount, extended scan reach, cargo refine yield, icy traction boost, faster extraction, veil unlock).
 - Full tracking inside the **Scientific Discovery Codex (`L`)**.
 
 ---
@@ -116,25 +117,17 @@ Built around a restrained **NASA JPL / Deep Space Network mission-control** aest
 
 ## 11. Technical Architecture
 
-Static zero-build ES module architecture under `game/`:
+Static zero-build ES module architecture under `game/` (27 authored JS modules + vendored `Three.js r170`):
 - `game/src/config.js` — Palette tokens, tuning parameters, state constants.
-- `game/src/random.js` — Deterministic Mulberry32 PRNG and 2D FBM noise.
-- `game/src/starSystemData.js` — Cygnus-Prime planets, moons, and space anomalies.
-- `game/src/resourceEconomy.js` — Fuel, energy, hull, cargo refining, hazard mitigation.
-- `game/src/upgradeShop.js` — 7 upgrade tracks and stat scaling.
-- `game/src/discoveryCodex.js` — 16 scientific discoveries and log tracking.
-- `game/src/particlesFx.js` — Ring-buffer particles, wheel tracks, de-conflicted callouts.
-- `game/src/spaceFlight.js` — Fixed-step spaceflight physics, orbits, debris, autopilot.
-- `game/src/orbitalScanner.js` — Space interferometer scan wave logic.
-- `game/src/planetaryTerrain.js` — 5 unique procedural worlds, hazards, and POIs.
-- `game/src/roverPhysics.js` — Surface traction, collisions, hazard exposure, extraction beam.
-- `game/src/spaceRenderer.js` — Seamless nebula cache, parallax stars, lit planets, spacecraft.
-- `game/src/surfaceRenderer.js` — 1200x850 biome terrain caches, shadows, headlights, weather.
-- `game/src/audioSynth.js` — Procedural Web Audio soundscape and telemetry SFX.
-- `game/src/saveStorage.js` — Offline `localStorage` save/load/reset serialization.
-- `game/src/hudConsole.js` — Perimeter HUD controller and modal drawers.
-- `game/src/shotScenes.js` — Deterministic `?shot=` staging and `render_game_to_text`.
-- `game/src/main.js` — 60 Hz fixed-timestep loop, unified input, and `advanceTime` hook.
+- `game/src/core/` — `random.js` (Mulberry32 PRNG + 2D FBM noise), `saveStorage.js` (`localStorage` serialization), `audioSynth.js` (procedural Web Audio SFX & thrusters).
+- `game/src/world/` — `starSystemData.js` (Cygnus-Prime bodies, relays, space anomalies), `discoveryCodex.js` (16 scientific discoveries & perks), `planetaryTerrain.js` (5 procedural biome terrain generators, hazards, POIs).
+- `game/src/sim/` — `resourceEconomy.js`, `upgradeShop.js`, `effectsState.js` (cumulative codex perk aggregation), `spaceFlight.js` (inertial navigation, orbits, coronal harvesting, asteroid field), `orbitalScanner.js` (interferometric scan pulse), `roverPhysics.js` (6-wheel planetary driving, hazards, extraction beam).
+- `game/src/render/` — `lightingRig.js` (ACES tone-mapped key/fill/rim + Hemisphere lighting), `hdrBloomPipeline.js` (custom selective bright-pass + Gaussian bloom shader composite with render-stat snapshotting), `planetTextures.js` (procedural diffuse/bump surface textures), `vfxManager3D.js` (3D particle bursts, ion plumes, mining beams, scan shockwaves), `spaceScene3D.js` (3D star system, orbit rings, triangulation beams), `surfaceScene3D.js` (biome terrain, sky gradient, weather dust/snow/ash, rover tracks).
+- `game/src/render/models/` — `shipMeshFactory.js` (`Mk-I` / `Mk-II` geometric spacecraft hull & upgrade pods), `planetBuilder3D.js` (3D planets, atmosphere rims, rings, Silent Archive megastructure, anomalies), `roverMeshFactory.js` (articulated 6-wheel M.A.R.V. rover with dual headlights, drill arm, antenna), `terrainMesh3D.js` (displaced vertex-colored 3D heightfield chunks, landmarks, relay monoliths).
+- `game/src/ui/` — `hudConsole.js` (perimeter console framing + projected non-overlapping 3D callouts), `modalsView.js` (Atlas, Upgrade Bay, Codex, Pause/Victory drawers).
+- `game/src/qa/shotStager.js` — Deterministic `?shot=` staging and `render_game_to_text` telemetry bridge.
+- `game/src/main.js` — 60 Hz fixed-timestep simulation loop, WebGL2 render bridge, unified input, and `advanceTime` QA hook.
+- `game/vendor/three.module.min.js` — Self-contained Three.js r170 ES module bundle.
 
 ---
 
@@ -150,7 +143,7 @@ Static zero-build ES module architecture under `game/`:
 
 ## 13. Asset Licensing Information
 
-All source code, visuals, procedural terrain/spacecraft rendering, and Web Audio synthesis are original and MIT-licensed (`LICENSE`). Bundled fonts (`Inter` and `JetBrains Mono`) are redistributed under the **SIL Open Font License 1.1** (documented in `ASSET_LICENSES.md`). `vendor/makefun-game.ts` is preserved unmodified from the official competition starter kit.
+All source code, custom 3D procedural meshes, shaders, terrain generation, UI, and Web Audio synthesis are original and MIT-licensed (`LICENSE`). `game/vendor/three.module.min.js` (Three.js r170) is redistributed under the **MIT License**. Bundled fonts (`Inter` and `JetBrains Mono`) are redistributed under the **SIL Open Font License 1.1** (documented in `ASSET_LICENSES.md`). `vendor/makefun-game.ts` is preserved unmodified from the official competition starter kit.
 
 ---
 
