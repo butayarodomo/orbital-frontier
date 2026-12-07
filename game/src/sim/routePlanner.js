@@ -48,15 +48,12 @@ export function evaluateRouteOptions(ship, target, econ, upgrades, planets = [])
   const fuelEfficiency = Math.max(0.42, 1 - thrusterLvl * 0.14);
   const speedScale = 1 + thrusterLvl * 0.16;
 
-  // Direct Burn: continuous thrust (~265 Gm/sec effective)
-  const burnSecs = distGm / (265 * speedScale);
-  const burnFuel = distGm <= 35 ? 0 : Math.max(1, Math.round(burnSecs * SHIP_TUNING.fuelPerSecondThrust * 1.15 * fuelEfficiency));
-  const burnCycles = Number((burnSecs * 0.05).toFixed(1));
+  // Direct Burn: continuous thrust vs Gravity Drift inertial coast
+  const burnFuel = distGm <= 35 ? 0 : Math.max(2, Math.round(distGm * 0.042 * fuelEfficiency));
+  const burnCycles = distGm <= 35 ? 0 : Math.max(0.2, Number((distGm / (480 * speedScale)).toFixed(1)));
 
-  // Gravity Drift: inertial coasting saves ~48% propellant at ~1.8x transit cycles
-  const driftSecs = distGm / (148 * speedScale);
-  const driftFuel = distGm <= 35 ? 0 : Math.max(1, Math.round(burnFuel * 0.52));
-  const driftCycles = Number((driftSecs * 0.05).toFixed(1));
+  const driftFuel = distGm <= 35 ? 0 : Math.max(1, Math.round(burnFuel * 0.48));
+  const driftCycles = distGm <= 35 ? 0 : Math.max(0.4, Number((burnCycles * 1.95).toFixed(1)));
 
   const targetDistFromStar = Math.hypot(target.x, target.y);
   const returnDistToCorona = Math.max(0, targetDistFromStar - STAR_DEF.coronaRadius);

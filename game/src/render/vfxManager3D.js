@@ -2,6 +2,7 @@
 
 import * as THREE from '../../vendor/three.module.min.js';
 import { SPACE_TO_3D, SURFACE_TO_3D } from '../config.js';
+import { ROUTE_MODE_DRIFT, evaluateRouteOptions } from '../sim/routePlanner.js';
 import { evaluateSurfaceHeight } from '../world/planetaryTerrain.js';
 
 function declutterCallouts(items, minY, maxY) {
@@ -152,8 +153,8 @@ export function createVfxManager3D() {
   // Biome wheel dust spray InstancedMesh for Surface scene
   const MAX_DUST = 120;
   const dustInst = new THREE.InstancedMesh(
-    new THREE.DodecahedronGeometry(0.24, 0),
-    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.28, depthWrite: false }),
+    new THREE.DodecahedronGeometry(0.18, 0),
+    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.2, depthWrite: false }),
     MAX_DUST,
   );
   dustInst.frustumCulled = false;
@@ -383,7 +384,7 @@ export function createVfxManager3D() {
       void dt;
     },
 
-    projectSpaceCallouts(camera, viewW, viewH, spaceState, fxCallouts) {
+    projectSpaceCallouts(camera, viewW, viewH, spaceState, econ, upgrades, fxCallouts) {
       const projected = [];
       const tmp = _vec;
       const padL = 16;
@@ -408,13 +409,13 @@ export function createVfxManager3D() {
       if (target) {
         const sc = toScreen(target.x * SPACE_TO_3D, (target.radius ?? 30) * SPACE_TO_3D * 1.28 + 3.2, target.y * SPACE_TO_3D);
         if (sc) {
-          const distGm = Math.round(Math.hypot(target.x - spaceState.ship.x, target.y - spaceState.ship.y));
-          const estFuel = Math.max(1, Math.round(distGm * 0.034));
+          const plan = evaluateRouteOptions(spaceState.ship, target, econ, upgrades, spaceState.planets);
+          const modeLabel = spaceState.routeMode === ROUTE_MODE_DRIFT ? `DRIFT -${plan.driftFuel}F` : `BURN -${plan.burnFuel}F`;
           projected.push({
             x: sc.x,
             y: sc.y,
             title: target.name,
-            sub: `${distGm} Gm · EST -${estFuel} FUEL`,
+            sub: `${plan.distGm} Gm · ${modeLabel}`,
             color: target.isRelayTarget ? '#fbbf24' : '#7dd3fc',
             alpha: 0.94,
           });

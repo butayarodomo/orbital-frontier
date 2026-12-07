@@ -100,9 +100,11 @@ export function stageShotScene(shotName, ctx) {
     const surface = createPlanetSurface(vesper);
     setSurface(surface);
     setMode(MODE_SURFACE);
+    surface.lander.x = 585;
+    surface.lander.y = 775;
     surface.nodes[2].collected = true;
     surface.nodes[0].pinged = true;
-    surface.obstacles = surface.obstacles.filter((o) => Math.hypot(o.x - 550, o.y - 910) > 155);
+    surface.obstacles = surface.obstacles.filter((o) => Math.hypot(o.x - 550, o.y - 910) > 155 && Math.hypot(o.x - 585, o.y - 775) > 120);
     surface.rover.x = 530;
     surface.rover.y = 925;
     surface.rover.heading = -0.22;

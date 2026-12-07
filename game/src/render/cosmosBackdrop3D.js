@@ -61,15 +61,6 @@ function createNebulaBackdropTexture() {
       let g = 8 + indigoGlow * 38 + tealGlow * 66 + amberDust * 46;
       let b = 18 + indigoGlow * 86 + tealGlow * 98 + amberDust * 28;
 
-      // Faint background pinpoint star-clusters baked into sky dome
-      const pin = rng();
-      if (pin > 0.9965) {
-        const spark = 110 + (pin - 0.9965) * 24000;
-        r += spark * 0.9;
-        g += spark * 0.95;
-        b += spark;
-      }
-
       const idx = (py * w + px) * 4;
       img.data[idx] = clamp(Math.round(r), 0, 255);
       img.data[idx + 1] = clamp(Math.round(g), 0, 255);
@@ -144,9 +135,9 @@ export function createCosmosBackdrop3D() {
     );
   };
 
-  const farStars = makeStarLayer(1400, 420, 820, 0.78, 2.2, 0.88);
-  const midStars = makeStarLayer(650, 210, 420, 0.55, 1.55, 0.82);
-  const dustLayer = makeStarLayer(320, 35, 230, 0.25, 0.85, 0.34);
+  const farStars = makeStarLayer(1800, 420, 820, 0.78, 1.8, 0.88);
+  const midStars = makeStarLayer(700, 210, 420, 0.55, 1.25, 0.82);
+  const dustLayer = makeStarLayer(320, 35, 230, 0.25, 0.75, 0.34);
   group.add(farStars, midStars, dustLayer);
 
   return {

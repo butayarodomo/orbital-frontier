@@ -441,7 +441,7 @@ function renderCurrentFrame(dt) {
       const tags = vfx3D.projectSurfaceCallouts(cam, window.innerWidth, window.innerHeight, currentSurface, fx.callouts);
       hud.updateWorldCallouts(tags);
     } else {
-      const tags = vfx3D.projectSpaceCallouts(cam, window.innerWidth, window.innerHeight, spaceWorld.state, fx.callouts);
+      const tags = vfx3D.projectSpaceCallouts(cam, window.innerWidth, window.innerHeight, spaceWorld.state, econ, upgrades, fx.callouts);
       hud.updateWorldCallouts(tags);
     }
   };
