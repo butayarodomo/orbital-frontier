@@ -42,7 +42,7 @@ Long after interstellar beacon traffic fell dark, humanity's surviving deep-spac
 ## 5. Space Navigation Mechanics
 
 - **Inertial Vector Flight:** Smooth angular heading alignment with momentum drift, visible velocity vector needle, ion Mach-diamond plumes, and zero-fuel auxiliary RCS emergency thrusters (`44%` speed) preventing softlocks.
-- **Route Telemetry & Safe Reach Ring:** Selecting any world or anomaly renders a dashed navigation trajectory with live distance (`Gm`), estimated propellant burn, and a subtle fuel-reach horizon ring around the vessel.
+- **Route Telemetry, Burn vs. Drift Planner & Safe Reach Ring:** Selecting any world or anomaly renders a curved navigation trajectory with live distance (`Gm`), estimated propellant burn vs. inertial drift (`G` to toggle `DIRECT BURN` vs. `GRAVITY DRIFT`), return-to-corona margin calculation, outer-rim payout multipliers (`1.0x` to `3.0x`), and a dashed fuel-reach horizon ring around the vessel.
 - **Coronal Harvesting Risk-Reward:** Skimming the outer solar corona (`175–350 Gm`) replenishes Fuel (`+6.5/s`) and Energy (`+18/s`), whereas penetrating inside `175 Gm` inflicts solar flare hull damage.
 - **Deep-Space Points of Interest:** **Pioneer Relay K-01**, **Solar Slingshot Buoy**, **Derelict USV Hyperion-III**, and ore-rich asteroids inside two orbital debris bands.
 
@@ -96,6 +96,7 @@ Sixteen handcrafted scientific discoveries span `SIGNAL`, `MINERAL`, `BIO`, `REL
 |---|---|---|
 | `W / A / S / D` or `Arrow Keys` | Vector thrust & heading alignment | Drive rover across terrain |
 | `SPACE` | Overdrive burn (faster speed, higher burn) | Emergency brake |
+| `G` | Toggle Direct Burn vs. Gravity Drift route mode | - |
 | `F` | Active Interferometer Scan Pulse | Surface Spectrograph Pulse |
 | `E` | Land on orbited planet / salvage anomaly | Excavate deposit / activate relay / board lander |
 | `M` | Toggle Stellar Atlas & Route Planner | Toggle Stellar Atlas |
@@ -117,14 +118,14 @@ Built around a restrained **NASA JPL / Deep Space Network mission-control** aest
 
 ## 11. Technical Architecture
 
-Static zero-build ES module architecture under `game/` (27 authored JS modules + vendored `Three.js r170`):
+Static zero-build ES module architecture under `game/` (30 authored JS modules + HTML/CSS + vendored `Three.js r170`):
 - `game/src/config.js` — Palette tokens, tuning parameters, state constants.
 - `game/src/core/` — `random.js` (Mulberry32 PRNG + 2D FBM noise), `saveStorage.js` (`localStorage` serialization), `audioSynth.js` (procedural Web Audio SFX & thrusters).
 - `game/src/world/` — `starSystemData.js` (Cygnus-Prime bodies, relays, space anomalies), `discoveryCodex.js` (16 scientific discoveries & perks), `planetaryTerrain.js` (5 procedural biome terrain generators, hazards, POIs).
-- `game/src/sim/` — `resourceEconomy.js`, `upgradeShop.js`, `effectsState.js` (cumulative codex perk aggregation), `spaceFlight.js` (inertial navigation, orbits, coronal harvesting, asteroid field), `orbitalScanner.js` (interferometric scan pulse), `roverPhysics.js` (6-wheel planetary driving, hazards, extraction beam).
-- `game/src/render/` — `lightingRig.js` (ACES tone-mapped key/fill/rim + Hemisphere lighting), `hdrBloomPipeline.js` (custom selective bright-pass + Gaussian bloom shader composite with render-stat snapshotting), `planetTextures.js` (procedural diffuse/bump surface textures), `vfxManager3D.js` (3D particle bursts, ion plumes, mining beams, scan shockwaves), `spaceScene3D.js` (3D star system, orbit rings, triangulation beams), `surfaceScene3D.js` (biome terrain, sky gradient, weather dust/snow/ash, rover tracks).
-- `game/src/render/models/` — `shipMeshFactory.js` (`Mk-I` / `Mk-II` geometric spacecraft hull & upgrade pods), `planetBuilder3D.js` (3D planets, atmosphere rims, rings, Silent Archive megastructure, anomalies), `roverMeshFactory.js` (articulated 6-wheel M.A.R.V. rover with dual headlights, drill arm, antenna), `terrainMesh3D.js` (displaced vertex-colored 3D heightfield chunks, landmarks, relay monoliths).
-- `game/src/ui/` — `hudConsole.js` (perimeter console framing + projected non-overlapping 3D callouts), `modalsView.js` (Atlas, Upgrade Bay, Codex, Pause/Victory drawers).
+- `game/src/sim/` — `resourceEconomy.js`, `upgradeShop.js`, `effectsState.js` (cumulative codex perk aggregation, deterministic dust/sparks & discovery banner), `routePlanner.js` (Direct Burn vs. Gravity Drift trade-offs & outer-rim yield multipliers), `spaceFlight.js` (inertial navigation, orbits, coronal harvesting, asteroid field), `orbitalScanner.js` (interferometric scan pulse), `roverPhysics.js` (6-wheel planetary driving, hazards, extraction beam).
+- `game/src/render/` — `lightingRig.js` (ACES tone-mapped key/fill/rim + Hemisphere lighting), `hdrBloomPipeline.js` (custom selective bright-pass + Gaussian bloom shader composite with render-stat snapshotting), `cosmosBackdrop3D.js` (seamless galactic nebula dome & 3-layer spectral starfield), `hullTextures.js` (aerospace panel & per-biome micro-bump maps), `planetTextures.js` (512x256 procedural diffuse/bump/roughness/cloud/emissive maps), `vfxManager3D.js` (twin ion ribbon trails, volumetric scan cones, sparks, wheel dust, dual tread tracks), `spaceScene3D.js` (3D star system, orbit rings, triangulation beams), `surfaceScene3D.js` (biome terrain, sky gradient, weather dust/snow/ash, rover tracks).
+- `game/src/render/models/` — `shipMeshFactory.js` (`Mk-I` / `Mk-III` geometric spacecraft hull & upgrade pods), `planetBuilder3D.js` (3D planets, cloud decks, terminator-lit atmospheres, rings, Silent Archive Dyson Citadel, anomalies), `roverMeshFactory.js` (articulated rocker-bogie 6-wheel M.A.R.V. rover with soft-Fresnel headlights, cargo canisters, mast-cam, drill arm, antenna), `terrainMesh3D.js` (slope-shaded 3D heightfield, sky monuments, multi-part landmarks, relay altars).
+- `game/src/ui/` — `hudConsole.js` (floating corner pods, Discovery Milestone Banner & projected non-overlapping 3D callouts), `tacticalRadar.js` (polar Star Chart & Surface Radar canvas), `modalsView.js` (Atlas, Upgrade Bay, Codex, Pause/Victory drawers).
 - `game/src/qa/shotStager.js` — Deterministic `?shot=` staging and `render_game_to_text` telemetry bridge.
 - `game/src/main.js` — 60 Hz fixed-timestep simulation loop, WebGL2 render bridge, unified input, and `advanceTime` QA hook.
 - `game/vendor/three.module.min.js` — Self-contained Three.js r170 ES module bundle.
@@ -149,7 +150,7 @@ All source code, custom 3D procedural meshes, shaders, terrain generation, UI, a
 
 ## 14. QA Results
 
-Verified via automated headless Chromium (`1280x800` and `1280x720`) with external network blocking active:
+Verified via automated headless Chromium (`1280x720`, `1280x800`, and `1920x1080`) with external network blocking active:
 - **0** console errors, **0** uncaught page errors, **0** HTTP >= 400 or failed local requests, **0** external network attempts.
 - Verified end-to-end: title launch, inertial thrust & fuel burn, space pulse scanning, autopilot navigation to Helios-4 orbit, planetary descent, rover driving & excavation, cargo refining on ascent, upgrade purchasing, `localStorage` persistence across browser reload, multi-relay progression, and non-overlapping HUD bounds.
 

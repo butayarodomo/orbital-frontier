@@ -74,7 +74,7 @@
 }
 
 html {
-  font-size: clamp(11px, min(1.25vw, 2vh), 16px);
+  font-size: clamp(11px, min(100vw / 84, 100vh / 48), 17px);
 }
 
 html,

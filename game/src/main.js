@@ -10,6 +10,7 @@ import { createPlanetSurface } from './world/planetaryTerrain.js';
 import { createEconomyState, countRelayLocks, emergencyPatchHull, refineCargoToShip, synthesizeFieldFuel } from './sim/resourceEconomy.js';
 import { createUpgradesState, purchaseUpgrade, syncEconomyFromUpgrades } from './sim/upgradeShop.js';
 import { createEffectsSystem } from './sim/effectsState.js';
+import { ROUTE_MODE_BURN, ROUTE_MODE_DRIFT } from './sim/routePlanner.js';
 import { createSpaceWorld } from './sim/spaceFlight.js';
 import { triggerSpaceScan, stepSpaceScan } from './sim/orbitalScanner.js';
 import { stepSurface, triggerSurfaceScan } from './sim/roverPhysics.js';
@@ -96,6 +97,7 @@ function serializeGame() {
       vy: spaceWorld.state.ship.vy,
       heading: spaceWorld.state.ship.heading,
       selectedId: spaceWorld.state.selectedId,
+      routeMode: spaceWorld.state.routeMode,
       time: spaceWorld.state.time,
     },
     planetMeta: spaceWorld.state.planets.map((p) => ({
@@ -139,6 +141,7 @@ function restoreFromSave() {
   if (data.spaceShip) {
     Object.assign(spaceWorld.state.ship, data.spaceShip);
     spaceWorld.state.selectedId = data.spaceShip.selectedId ?? 'helios-4';
+    spaceWorld.state.routeMode = data.spaceShip.routeMode ?? ROUTE_MODE_DRIFT;
     spaceWorld.state.time = data.spaceShip.time ?? 0;
   }
   if (Array.isArray(data.planetMeta)) {
@@ -301,6 +304,7 @@ function startNewExpedition() {
   syncEconomyFromUpgrades(econ, upgrades);
   log = createDiscoveryLog();
   fx.clearAll();
+  vfx3D.resetRibbons();
   surfaceCache = new Map();
   surfaceScene3D.resetCache();
   currentSurface = null;
@@ -317,6 +321,7 @@ const hud = createHudConsole({
     econ,
     upgrades,
     log,
+    fx,
     spaceState: spaceWorld.state,
     surface: currentSurface,
     saveStatus: saveStatusText,
@@ -330,6 +335,10 @@ const hud = createHudConsole({
   selectAndEngage: (targetId) => {
     spaceWorld.state.selectedId = targetId;
     if (mode === MODE_SPACE) spaceWorld.state.autopilotActive = true;
+    audio.playUiClick();
+  },
+  setRouteMode: (nextMode) => {
+    spaceWorld.state.routeMode = nextMode === ROUTE_MODE_BURN ? ROUTE_MODE_BURN : ROUTE_MODE_DRIFT;
     audio.playUiClick();
   },
   purchaseUpgrade: (id) => {
@@ -426,8 +435,8 @@ function stepSimulation(dt) {
 
 let extractSoundTimer = 0;
 function renderCurrentFrame(dt) {
-  const renderCallback = (scn, cam, flash) => {
-    bloomPipeline.render(scn, cam, flash);
+  const renderCallback = (scn, cam, flash, pulseStrength = 0) => {
+    bloomPipeline.render(scn, cam, flash, pulseStrength);
     if (mode === MODE_SURFACE && currentSurface) {
       const tags = vfx3D.projectSurfaceCallouts(cam, window.innerWidth, window.innerHeight, currentSurface, fx.callouts);
       hud.updateWorldCallouts(tags);
@@ -438,9 +447,9 @@ function renderCurrentFrame(dt) {
   };
 
   if (mode === MODE_SURFACE && currentSurface) {
-    surfaceScene3D.syncAndRender(currentSurface, fx, dt, renderCallback);
+    surfaceScene3D.syncAndRender(currentSurface, econ, fx, dt, renderCallback);
   } else {
-    spaceScene3D.syncAndRender(spaceWorld.state, econ, upgrades, dt, renderCallback);
+    spaceScene3D.syncAndRender(spaceWorld.state, econ, upgrades, fx, dt, renderCallback);
   }
 
   const bStats = bloomPipeline.getStats();
@@ -457,6 +466,7 @@ function renderCurrentFrame(dt) {
     econ,
     upgrades,
     log,
+    fx,
     spaceState: spaceWorld.state,
     surface: currentSurface,
     saveStatus: saveStatusText,
@@ -482,6 +492,10 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyL') hud.openModal('codex', { mode, econ, upgrades, log, spaceState: spaceWorld.state, surface: currentSurface, saveStatus: saveStatusText });
 
   if (hud.isModalOpen()) return;
+  if (e.code === 'KeyG' && mode === MODE_SPACE) {
+    spaceWorld.state.routeMode = spaceWorld.state.routeMode === ROUTE_MODE_DRIFT ? ROUTE_MODE_BURN : ROUTE_MODE_DRIFT;
+    audio.playUiClick();
+  }
   if (e.code === 'KeyF') pendingScan = true;
   if (e.code === 'KeyE') {
     if (mode === MODE_SPACE) handlePrimaryContextAction();
@@ -504,12 +518,16 @@ canvas.addEventListener('pointerdown', (e) => {
 });
 
 window.addEventListener('pointermove', (e) => {
-  if (!isDragging || mode !== MODE_SPACE) return;
+  if (!isDragging) return;
   const dx = e.clientX - lastMouseX;
   const dy = e.clientY - lastMouseY;
   if (Math.hypot(dx, dy) > 3) dragMoved = true;
-  spaceWorld.state.cameraYaw += dx * 0.006;
-  spaceWorld.state.cameraPitch = Math.max(0.28, Math.min(1.25, spaceWorld.state.cameraPitch + dy * 0.005));
+  if (mode === MODE_SPACE) {
+    spaceWorld.state.cameraYaw += dx * 0.006;
+    spaceWorld.state.cameraPitch = Math.max(0.28, Math.min(1.25, spaceWorld.state.cameraPitch + dy * 0.005));
+  } else if (mode === MODE_SURFACE && currentSurface) {
+    currentSurface.cameraYaw = Math.max(-0.85, Math.min(0.85, (currentSurface.cameraYaw ?? 0) + dx * 0.004));
+  }
   lastMouseX = e.clientX;
   lastMouseY = e.clientY;
 });

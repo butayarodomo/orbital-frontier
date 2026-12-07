@@ -4,6 +4,7 @@ import { ROVER_TUNING } from '../config.js';
 import { evaluateSurfaceHeight, evaluateSurfaceNormal } from '../world/planetaryTerrain.js';
 import { hasDiscoveryPerk, recordDiscovery } from '../world/discoveryCodex.js';
 import { addSurfaceCargo, applyHazardDamage } from './resourceEconomy.js';
+import { getWorldPayoutMult } from './routePlanner.js';
 
 function normalizeAngle(rad) {
   let a = rad;
@@ -142,12 +143,13 @@ export function stepSurface(surface, dt, inputVec, wantsBrake, wantsInteract, ec
   rover.pitch += (targetPitch - rover.pitch) * Math.min(1, dt * 10);
   rover.roll += (targetRoll - rover.roll) * Math.min(1, dt * 10);
 
-  // Leave persistent 3D tread tracks when rolling
+  // Leave persistent 3D tread tracks & wheel dust spray when rolling
   if (spd > 28 && fx) {
     rover.trackCooldown -= dt;
     if (rover.trackCooldown <= 0) {
-      rover.trackCooldown = 0.1;
+      rover.trackCooldown = 0.095;
       fx.addTrack(rover.x, rover.y, rover.height, rover.heading, surface.planetId);
+      fx.spawnWheelDust(rover.x, rover.y, rover.height, rover.heading, surface.planetId);
     }
   }
 
@@ -221,9 +223,9 @@ export function stepSurface(surface, dt, inputVec, wantsBrake, wantsInteract, ec
     const rate = ((1 + drillLvl * 0.38) * perkRate) / ROVER_TUNING.extractDurationSec;
     rover.extractProgress = Math.min(1, rover.extractProgress + rate * dt);
     nearNode.extractProgress = rover.extractProgress;
-    if (fx && Math.random() < 0.45) {
+    if (fx && Math.floor(surface.time * 18) !== Math.floor((surface.time - dt) * 18)) {
       const height = evaluateSurfaceHeight(surface, nearNode.x, nearNode.y);
-      fx.spawnSpark(nearNode.x, nearNode.y, height + 4, '#38bdf8');
+      fx.spawnSpark(nearNode.x, nearNode.y, height + 1.8, nearNode.isRelay || nearNode.isNexus ? '#fbbf24' : '#38bdf8');
     }
     if (callbacks.onExtractTick) callbacks.onExtractTick();
     if (rover.extractProgress >= 1) {
@@ -245,8 +247,9 @@ export function completeNodeExtraction(surface, node, econ, upgrades, log, fx, c
 
   const drillLvl = upgrades.drillRig ?? 0;
   const scannerLvl = upgrades.scanner ?? 0;
-  const rawMinerals = Math.round(node.minerals * (1 + drillLvl * 0.3));
-  const rawData = Math.round(node.data * (1 + scannerLvl * 0.2));
+  const worldMult = getWorldPayoutMult(surface.planetId);
+  const rawMinerals = Math.round(node.minerals * (1 + drillLvl * 0.3) * worldMult);
+  const rawData = Math.round(node.data * (1 + scannerLvl * 0.2) * worldMult);
 
   let res = { gainedMinerals: rawMinerals, gainedData: rawData, cappedByCargo: false };
   if (node.isRelay || node.isNexus) {
@@ -267,32 +270,40 @@ export function completeNodeExtraction(surface, node, econ, upgrades, log, fx, c
   if (node.isRelay) {
     econ.relayLocks[surface.planetId] = true;
     if (callbacks.onDiscovery) callbacks.onDiscovery(true);
+    const rewardLine = `+${res.gainedMinerals} MIN · +${res.gainedData} DATA · +${node.fuelBonus} FUEL`;
     if (fx) {
+      fx.triggerDiscoveryBanner(logEntry, rewardLine);
       fx.spawnCallout(
         node.x,
         node.y - 54,
         'FIRST LIGHT RELAY LOCKED',
         '#fbbf24',
-        `+${res.gainedMinerals} MIN · +${res.gainedData} DATA · +${node.fuelBonus} FUEL`,
+        rewardLine,
         3.0,
       );
     }
   } else if (node.isNexus) {
     econ.archiveRestored = true;
     if (callbacks.onVictory) callbacks.onVictory();
-    if (fx) fx.spawnCallout(node.x, node.y - 58, 'FIRST LIGHT CORE AWAKENED', '#fbbf24', 'EXPEDITION COMPLETE', 3.4);
+    if (fx) {
+      fx.triggerDiscoveryBanner(logEntry, 'EXPEDITION COMPLETE · +150 DATA');
+      fx.spawnCallout(node.x, node.y - 58, 'FIRST LIGHT CORE AWAKENED', '#fbbf24', 'EXPEDITION COMPLETE', 3.4);
+    }
   } else {
     if (callbacks.onDiscovery) callbacks.onDiscovery(false);
     const label = res.cappedByCargo
       ? `CARGO FULL · +${res.gainedData} DATA`
       : `+${res.gainedMinerals} MIN · +${res.gainedData} DATA`;
-    if (fx) fx.spawnCallout(node.x, node.y - 44, node.name.toUpperCase(), '#34d399', label, 2.3);
+    if (fx) {
+      if (logEntry) fx.triggerDiscoveryBanner(logEntry, label);
+      fx.spawnCallout(node.x, node.y - 44, node.name.toUpperCase(), '#34d399', label, 2.3);
+    }
   }
 
   if (fx) {
     const nh = evaluateSurfaceHeight(surface, node.x, node.y);
     for (let i = 0; i < 16; i += 1) {
-      fx.spawnSpark(node.x, node.y, nh + 3, node.isRelay || node.isNexus ? '#fbbf24' : '#34d399');
+      fx.spawnSpark(node.x, node.y, nh + 2.2, node.isRelay || node.isNexus ? '#fbbf24' : '#34d399');
     }
   }
 

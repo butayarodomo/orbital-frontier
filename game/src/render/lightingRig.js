@@ -62,7 +62,7 @@ export function configureSurfaceLights(scene) {
   const sunKey = new THREE.DirectionalLight(0xfff0d4, 2.65);
   sunKey.position.set(-110, 95, -75);
   sunKey.castShadow = true;
-  sunKey.shadow.mapSize.set(2048, 2048);
+  sunKey.shadow.mapSize.set(512, 512);
   sunKey.shadow.camera.near = 10;
   sunKey.shadow.camera.far = 360;
   const span = 82;

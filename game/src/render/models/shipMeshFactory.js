@@ -1,78 +1,131 @@
-// Multi-part procedural 3D spacecraft (USV Aurelion + visual upgrades) and deep-space anomalies.
+// Multi-part procedural 3D spacecraft (USV Aurelion with hull panel textures & Fresnel plumes) and anomalies.
 
 import * as THREE from '../../../vendor/three.module.min.js';
+import { getAerospaceHullMaps } from '../hullTextures.js';
 
 export function createShipMaterialKit() {
+  const hullMaps = getAerospaceHullMaps();
   return {
     hullWhite: new THREE.MeshPhysicalMaterial({
-      color: 0xeaf1f8,
-      metalness: 0.08,
-      roughness: 0.24,
-      clearcoat: 0.85,
-      clearcoatRoughness: 0.14,
-      envMapIntensity: 1.15,
+      color: 0xf1f5f9,
+      map: hullMaps.map,
+      bumpMap: hullMaps.bumpMap,
+      bumpScale: 0.04,
+      metalness: 0.14,
+      roughness: 0.28,
+      clearcoat: 0.82,
+      clearcoatRoughness: 0.16,
+      envMapIntensity: 1.2,
     }),
     chassisDark: new THREE.MeshStandardMaterial({
-      color: 0x1b2638,
-      metalness: 0.55,
-      roughness: 0.48,
-      envMapIntensity: 0.9,
+      color: 0x1b273b,
+      bumpMap: hullMaps.bumpMap,
+      bumpScale: 0.03,
+      metalness: 0.62,
+      roughness: 0.42,
+      envMapIntensity: 0.95,
     }),
     kaptonGold: new THREE.MeshStandardMaterial({
       color: 0xf59e0b,
-      metalness: 0.88,
-      roughness: 0.26,
-      envMapIntensity: 1.35,
+      bumpMap: hullMaps.bumpMap,
+      bumpScale: 0.04,
+      metalness: 0.9,
+      roughness: 0.24,
+      envMapIntensity: 1.4,
     }),
     canopyGlass: new THREE.MeshPhysicalMaterial({
       color: 0x7dd3fc,
-      metalness: 0.05,
-      roughness: 0.08,
+      metalness: 0.08,
+      roughness: 0.06,
       clearcoat: 1.0,
       transparent: true,
-      opacity: 0.72,
-      emissive: 0x0c4a6e,
-      emissiveIntensity: 0.55,
-      envMapIntensity: 1.5,
+      opacity: 0.78,
+      emissive: 0x0ea5e9,
+      emissiveIntensity: 0.68,
+      envMapIntensity: 1.6,
     }),
     cyanGlow: new THREE.MeshStandardMaterial({
       color: 0x112233,
       emissive: 0x38bdf8,
-      emissiveIntensity: 2.4,
-      roughness: 0.3,
+      emissiveIntensity: 2.5,
+      roughness: 0.28,
     }),
     amberGlow: new THREE.MeshStandardMaterial({
       color: 0x221606,
       emissive: 0xfbbf24,
-      emissiveIntensity: 2.3,
-      roughness: 0.3,
+      emissiveIntensity: 2.4,
+      roughness: 0.28,
     }),
   };
+}
+
+function createSoftPlumeMaterial(hexColor) {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uColor: { value: new THREE.Color(hexColor) },
+      uOpacity: { value: 0.75 },
+      uTime: { value: 0 },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      varying vec3 vNormalView;
+      varying vec3 vViewDir;
+      void main() {
+        vUv = uv;
+        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+        vNormalView = normalize(normalMatrix * normal + vec3(1e-5));
+        vViewDir = normalize(-mvPos.xyz + vec3(1e-5));
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uColor;
+      uniform float uOpacity;
+      uniform float uTime;
+      varying vec2 vUv;
+      varying vec3 vNormalView;
+      varying vec3 vViewDir;
+      void main() {
+        float facing = abs(dot(normalize(vNormalView + vec3(1e-5)), normalize(vViewDir + vec3(1e-5))));
+        float softEdge = pow(max(0.0001, facing), 1.45);
+        float along = smoothstep(0.0, 0.85, vUv.y);
+        float mach = 0.78 + 0.22 * sin(vUv.y * 26.0 - uTime * 28.0);
+        float alpha = softEdge * along * uOpacity * mach;
+        vec3 col = mix(uColor, vec3(1.0, 0.98, 0.92), pow(max(0.0001, vUv.y), 2.8) * 0.7);
+        gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.95));
+      }
+    `,
+  });
 }
 
 export function createAurelionShipMesh() {
   const mat = createShipMaterialKit();
   const root = new THREE.Group();
   root.name = 'USV_Aurelion';
+  root.scale.setScalar(1.38);
 
-  // Forward fuselage wedge extruded symmetrically along Z (+Z is nose)
+  // Tapered forward fuselage wedge (+Z is nose)
   const hullShape = new THREE.Shape();
-  hullShape.moveTo(0, 3.2);
-  hullShape.lineTo(0.85, 0.9);
-  hullShape.lineTo(1.25, -1.9);
-  hullShape.lineTo(0.55, -2.55);
-  hullShape.lineTo(-0.55, -2.55);
-  hullShape.lineTo(-1.25, -1.9);
-  hullShape.lineTo(-0.85, 0.9);
+  hullShape.moveTo(0, 3.35);
+  hullShape.lineTo(0.82, 1.05);
+  hullShape.lineTo(1.28, -1.85);
+  hullShape.lineTo(0.58, -2.55);
+  hullShape.lineTo(-0.58, -2.55);
+  hullShape.lineTo(-1.28, -1.85);
+  hullShape.lineTo(-0.82, 1.05);
   hullShape.closePath();
 
   const hullGeo = new THREE.ExtrudeGeometry(hullShape, {
-    depth: 0.58,
+    depth: 0.54,
     bevelEnabled: true,
     bevelSegments: 2,
     steps: 1,
-    bevelSize: 0.14,
-    bevelThickness: 0.16,
+    bevelSize: 0.16,
+    bevelThickness: 0.18,
   });
   hullGeo.rotateX(Math.PI / 2);
   hullGeo.translate(0, 0.28, 0);
@@ -81,28 +134,41 @@ export function createAurelionShipMesh() {
   mainHull.name = 'mainHull';
   root.add(mainHull);
 
-  // Dark graphite keel core + spine bridge
-  const spine = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.45, 3.4), mat.chassisDark);
-  spine.position.set(0, 0.35, -0.35);
+  // Dark titanium spine bridge + twin forward intake cowls
+  const spine = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.48, 3.45), mat.chassisDark);
+  spine.position.set(0, 0.36, -0.32);
   root.add(spine);
 
+  for (const side of [-1, 1]) {
+    const intake = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.36, 1.55), mat.chassisDark);
+    intake.position.set(side * 0.92, 0.16, 0.35);
+    root.add(intake);
+    const intakeGlow = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.18, 0.08), mat.cyanGlow);
+    intakeGlow.position.set(side * 0.92, 0.16, 1.14);
+    root.add(intakeGlow);
+  }
+
   // Nose interferometer sensor probe
-  const noseProbe = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.14, 1.35, 10), mat.chassisDark);
+  const noseProbe = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.15, 1.4, 12), mat.chassisDark);
   noseProbe.rotation.x = Math.PI / 2;
-  noseProbe.position.set(0, 0.05, 3.75);
+  noseProbe.position.set(0, 0.06, 3.88);
   root.add(noseProbe);
-  const probeTip = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), mat.cyanGlow);
-  probeTip.position.set(0, 0.05, 4.45);
+  const probeTip = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), mat.cyanGlow);
+  probeTip.position.set(0, 0.06, 4.62);
   root.add(probeTip);
 
-  // Cockpit glass canopy dome
-  const canopyGeo = new THREE.CapsuleGeometry(0.42, 0.95, 8, 14);
+  // Cockpit glass canopy + structural frame rib
+  const canopyGeo = new THREE.CapsuleGeometry(0.42, 0.98, 8, 14);
   canopyGeo.rotateX(Math.PI / 2);
   const cockpitGlass = new THREE.Mesh(canopyGeo, mat.canopyGlass);
   cockpitGlass.name = 'cockpitGlass';
-  cockpitGlass.scale.set(1.05, 0.65, 1.0);
-  cockpitGlass.position.set(0, 0.55, 1.15);
+  cockpitGlass.scale.set(1.06, 0.66, 1.0);
+  cockpitGlass.position.set(0, 0.56, 1.18);
   root.add(cockpitGlass);
+
+  const canopyBow = new THREE.Mesh(new THREE.TorusGeometry(0.43, 0.04, 6, 16, Math.PI), mat.chassisDark);
+  canopyBow.position.set(0, 0.56, 1.32);
+  root.add(canopyBow);
 
   // Gold Kapton thermal aft cowl
   const kaptonShroud = new THREE.Mesh(new THREE.CylinderGeometry(0.76, 0.88, 0.95, 8), mat.kaptonGold);
@@ -110,11 +176,11 @@ export function createAurelionShipMesh() {
   kaptonShroud.position.set(0, 0.12, -1.95);
   root.add(kaptonShroud);
 
-  // Swept wing assemblies
+  // Swept delta wings with thermal trim
   const wingShape = new THREE.Shape();
-  wingShape.moveTo(0.85, 0.2);
-  wingShape.lineTo(3.45, -1.35);
-  wingShape.lineTo(3.25, -2.05);
+  wingShape.moveTo(0.85, 0.25);
+  wingShape.lineTo(3.55, -1.38);
+  wingShape.lineTo(3.32, -2.12);
   wingShape.lineTo(0.95, -1.75);
   wingShape.closePath();
 
@@ -130,92 +196,96 @@ export function createAurelionShipMesh() {
   const rightWing = new THREE.Mesh(wingGeo, mat.hullWhite);
   rightWing.position.set(0, 0.08, 0);
   root.add(rightWing);
-
   const leftWing = rightWing.clone();
   leftWing.scale.x = -1;
   root.add(leftWing);
 
-  // Wingtip sensor pylons & navigation strobes
+  // Wingtip sensor pylons, nav strobes & lateral RCS thruster puffs
+  const rcsPuffs = [];
   for (const side of [-1, 1]) {
-    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.55, 1.05), mat.chassisDark);
-    fin.position.set(side * 3.25, 0.18, -1.65);
+    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.62, 1.12), mat.chassisDark);
+    fin.position.set(side * 3.32, 0.2, -1.68);
     root.add(fin);
 
     const navLight = new THREE.Mesh(
-      new THREE.SphereGeometry(0.11, 8, 8),
+      new THREE.SphereGeometry(0.12, 8, 8),
       side < 0 ? mat.amberGlow : mat.cyanGlow,
     );
-    navLight.position.set(side * 3.34, 0.45, -1.65);
+    navLight.position.set(side * 3.4, 0.5, -1.68);
     root.add(navLight);
 
-    // Leading-edge emissive trim stripe
-    const trim = new THREE.Mesh(new THREE.BoxGeometry(2.35, 0.08, 0.08), mat.cyanGlow);
-    trim.position.set(side * 2.05, 0.12, -0.78);
+    const trim = new THREE.Mesh(new THREE.BoxGeometry(2.45, 0.08, 0.09), mat.cyanGlow);
+    trim.position.set(side * 2.1, 0.13, -0.78);
     trim.rotation.y = side * -0.56;
     root.add(trim);
+
+    const rcsMat = createSoftPlumeMaterial(0xfbbf24);
+    const rcsGeo = new THREE.ConeGeometry(0.14, 0.9, 10, 1, true);
+    rcsGeo.rotateZ(side * (Math.PI / 2));
+    rcsGeo.translate(side * 0.45, 0, 0);
+    const rcsMesh = new THREE.Mesh(rcsGeo, rcsMat);
+    rcsMesh.position.set(side * 1.1, 0.14, 1.45);
+    rcsMesh.visible = false;
+    root.add(rcsMesh);
+    rcsPuffs.push({ side, mesh: rcsMesh, mat: rcsMat });
   }
 
-  // Twin outboard Mach-diamond ion thruster nacelles
+  // Twin outboard ion thruster nacelles + upgrade outboard boosters
   const plumes = [];
-  for (const side of [-1, 1]) {
+  const makeNacelle = (xPos, yPos, zPos, scale = 1.0) => {
     const pod = new THREE.Group();
-    pod.position.set(side * 1.48, 0.05, -2.15);
+    pod.position.set(xPos, yPos, zPos);
+    pod.scale.setScalar(scale);
 
     const casing = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 1.85, 14), mat.chassisDark);
     casing.rotation.x = Math.PI / 2;
     pod.add(casing);
 
-    const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.26, 0.45, 14), mat.kaptonGold);
+    const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.25, 0.48, 14), mat.kaptonGold);
     nozzle.rotation.x = Math.PI / 2;
     nozzle.position.z = -1.05;
     pod.add(nozzle);
 
     const coreGlow = new THREE.Mesh(new THREE.CircleGeometry(0.24, 14), mat.cyanGlow);
     coreGlow.rotation.y = Math.PI;
-    coreGlow.position.z = -1.28;
+    coreGlow.position.z = -1.3;
     pod.add(coreGlow);
 
-    // 3D exhaust plume cone + inner bright shock cone
-    const outerPlumeGeo = new THREE.ConeGeometry(0.28, 2.3, 12);
-    outerPlumeGeo.rotateX(-Math.PI / 2);
-    outerPlumeGeo.translate(0, 0, -2.35);
-    const outerPlumeMat = new THREE.MeshBasicMaterial({
-      color: 0x38bdf8,
-      transparent: true,
-      opacity: 0.72,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    const outerPlume = new THREE.Mesh(outerPlumeGeo, outerPlumeMat);
+    const outerGeo = new THREE.ConeGeometry(0.34, 2.8, 14, 1, true);
+    outerGeo.rotateX(-Math.PI / 2);
+    outerGeo.translate(0, 0, -2.6);
+    const outerMat = createSoftPlumeMaterial(0x38bdf8);
+    const outerPlume = new THREE.Mesh(outerGeo, outerMat);
     pod.add(outerPlume);
 
-    const innerPlumeGeo = new THREE.ConeGeometry(0.14, 1.35, 10);
-    innerPlumeGeo.rotateX(-Math.PI / 2);
-    innerPlumeGeo.translate(0, 0, -1.9);
-    const innerPlume = new THREE.Mesh(
-      innerPlumeGeo,
-      new THREE.MeshBasicMaterial({
-        color: 0xffffff,
-        transparent: true,
-        opacity: 0.9,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      }),
-    );
+    const innerGeo = new THREE.ConeGeometry(0.15, 1.6, 10, 1, true);
+    innerGeo.rotateX(-Math.PI / 2);
+    innerGeo.translate(0, 0, -2.05);
+    const innerMat = createSoftPlumeMaterial(0xffffff);
+    const innerPlume = new THREE.Mesh(innerGeo, innerMat);
     pod.add(innerPlume);
 
-    plumes.push({ outerPlume, outerPlumeMat, innerPlume });
-    root.add(pod);
-  }
+    plumes.push({ outerPlume, outerMat, innerPlume, innerMat, isBooster: scale < 0.9 });
+    return pod;
+  };
+
+  root.add(makeNacelle(-1.48, 0.05, -2.15, 1.0));
+  root.add(makeNacelle(1.48, 0.05, -2.15, 1.0));
+
+  const upgradeBoosters = new THREE.Group();
+  upgradeBoosters.add(makeNacelle(-2.35, 0.02, -2.05, 0.72));
+  upgradeBoosters.add(makeNacelle(2.35, 0.02, -2.05, 0.72));
+  upgradeBoosters.visible = false;
+  root.add(upgradeBoosters);
 
   // Dorsal spinning Interferometer radar dish
   const dishAssembly = new THREE.Group();
   dishAssembly.position.set(0, 0.68, -0.72);
   const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 0.48, 8), mat.chassisDark);
   dishAssembly.add(mast);
-  const dish = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.12, 0.22, 16, 1, true), mat.hullWhite);
-  dish.material = mat.hullWhite.clone();
-  dish.material.side = THREE.DoubleSide;
+  const dishMat = mat.hullWhite.clone();
+  dishMat.side = THREE.DoubleSide;
+  const dish = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.12, 0.22, 16, 1, true), dishMat);
   dish.rotation.x = 0.72;
   dish.position.set(0, 0.28, 0.08);
   dishAssembly.add(dish);
@@ -224,16 +294,16 @@ export function createAurelionShipMesh() {
   dishAssembly.add(feed);
   root.add(dishAssembly);
 
-  // Upgrade visible attachments (Cryo Saddle Tanks, Gold Thermal Armor, Deep Scanner Array)
+  // Visible hardware upgrades
   const upgradeTanks = new THREE.Group();
   for (const side of [-1, 1]) {
-    const tank = new THREE.Mesh(new THREE.CapsuleGeometry(0.26, 0.95, 6, 10), mat.chassisDark);
+    const tank = new THREE.Mesh(new THREE.CapsuleGeometry(0.27, 0.98, 6, 10), mat.chassisDark);
     tank.rotation.x = Math.PI / 2;
-    tank.position.set(side * 1.12, 0.34, -0.45);
+    tank.position.set(side * 1.12, 0.36, -0.45);
     upgradeTanks.add(tank);
-    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.18, 10), mat.cyanGlow);
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.29, 0.29, 0.2, 10), mat.cyanGlow);
     collar.rotation.x = Math.PI / 2;
-    collar.position.set(side * 1.12, 0.34, -0.45);
+    collar.position.set(side * 1.12, 0.36, -0.45);
     upgradeTanks.add(collar);
   }
   upgradeTanks.visible = false;
@@ -241,20 +311,21 @@ export function createAurelionShipMesh() {
 
   const upgradeArmor = new THREE.Group();
   for (const side of [-1, 1]) {
-    const shieldPlate = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.22, 1.9), mat.kaptonGold);
-    shieldPlate.position.set(side * 0.96, 0.12, 1.3);
+    const shieldPlate = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.22, 1.95), mat.kaptonGold);
+    shieldPlate.position.set(side * 0.96, 0.14, 1.32);
     shieldPlate.rotation.y = side * -0.25;
     upgradeArmor.add(shieldPlate);
   }
   upgradeArmor.visible = false;
   root.add(upgradeArmor);
 
-  const upgradeScanner = new THREE.Mesh(
-    new THREE.TorusGeometry(0.75, 0.05, 8, 24),
-    mat.amberGlow,
-  );
-  upgradeScanner.position.set(0, 0.92, -0.72);
-  upgradeScanner.rotation.x = Math.PI / 2;
+  const upgradeScanner = new THREE.Group();
+  const haloA = new THREE.Mesh(new THREE.TorusGeometry(0.76, 0.055, 8, 28), mat.amberGlow);
+  haloA.rotation.x = Math.PI / 2;
+  const haloB = new THREE.Mesh(new THREE.TorusGeometry(0.56, 0.04, 8, 24), mat.cyanGlow);
+  haloB.rotation.x = Math.PI * 0.35;
+  upgradeScanner.add(haloA, haloB);
+  upgradeScanner.position.set(0, 0.94, -0.72);
   upgradeScanner.visible = false;
   root.add(upgradeScanner);
 
@@ -266,18 +337,32 @@ export function createAurelionShipMesh() {
       upgradeTanks.visible = (upgrades.fuelTank ?? 0) >= 1;
       upgradeArmor.visible = (upgrades.hull ?? 0) >= 1;
       upgradeScanner.visible = (upgrades.scanner ?? 0) >= 2;
+      upgradeBoosters.visible = (upgrades.thruster ?? 0) >= 2;
 
       dishAssembly.rotation.y = time * 1.6;
-      if (upgradeScanner.visible) upgradeScanner.rotation.z = -time * 1.2;
+      if (upgradeScanner.visible) {
+        upgradeScanner.children[0].rotation.z = -time * 1.2;
+        upgradeScanner.children[1].rotation.y = time * 1.8;
+      }
 
-      const scaleZ = ship.thrusting ? (ship.overdrive ? 1.85 : 1.05) + Math.sin(time * 32) * 0.16 : 0.12;
-      const scaleW = ship.overdrive ? 1.35 : 1.0;
-      const colHex = ship.overdrive ? 0x7dd3fc : ship.rcsMode ? 0xf59e0b : 0x38bdf8;
+      const scaleZ = ship.thrusting ? (ship.overdrive ? 1.85 : 1.08) + Math.sin(time * 32) * 0.12 : 0.14;
+      const scaleW = ship.overdrive ? 1.32 : 1.0;
+      const colHex = ship.overdrive ? 0x93c5fd : ship.rcsMode ? 0xf59e0b : 0x38bdf8;
       for (const p of plumes) {
+        if (p.isBooster && !upgradeBoosters.visible) continue;
         p.outerPlume.scale.set(scaleW, scaleW, scaleZ);
-        p.innerPlume.scale.set(scaleW, scaleW, Math.max(0.15, scaleZ * 0.92));
-        p.outerPlumeMat.color.setHex(colHex);
-        p.outerPlumeMat.opacity = ship.thrusting ? (ship.overdrive ? 0.92 : 0.72) : 0.18;
+        p.innerPlume.scale.set(scaleW, scaleW, Math.max(0.18, scaleZ * 0.92));
+        p.outerMat.uniforms.uColor.value.setHex(colHex);
+        p.outerMat.uniforms.uOpacity.value = ship.thrusting ? (ship.overdrive ? 0.94 : 0.76) : 0.22;
+        p.outerMat.uniforms.uTime.value = time;
+        p.innerMat.uniforms.uOpacity.value = ship.thrusting ? 0.92 : 0.25;
+        p.innerMat.uniforms.uTime.value = time;
+      }
+
+      for (const rcs of rcsPuffs) {
+        const firing = ship.thrusting && ship.turningDir !== 0 && Math.sign(rcs.side) === -Math.sign(ship.turningDir);
+        rcs.mesh.visible = firing;
+        if (firing) rcs.mat.uniforms.uTime.value = time;
       }
 
       if (ship.hitFlash > 0) {
@@ -305,10 +390,10 @@ export function createAnomalyMesh3D(anomalyDef) {
     group.add(dish);
     const solarMat = new THREE.MeshStandardMaterial({
       color: 0x0f2d5e,
-      metalness: 0.65,
-      roughness: 0.25,
+      metalness: 0.68,
+      roughness: 0.24,
       emissive: 0x1d4ed8,
-      emissiveIntensity: 0.3,
+      emissiveIntensity: 0.35,
     });
     for (let i = 0; i < 4; i += 1) {
       const arm = new THREE.Group();
@@ -334,7 +419,6 @@ export function createAnomalyMesh3D(anomalyDef) {
       group.add(fin);
     }
   } else {
-    // USV Hyperion-III Derelict Cruiser Wreck
     const fwd = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.7, 2.8), mat.chassisDark);
     fwd.position.set(-0.35, 0.2, 1.3);
     fwd.rotation.set(0.18, 0.15, -0.22);

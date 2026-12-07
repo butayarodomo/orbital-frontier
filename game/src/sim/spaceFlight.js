@@ -4,6 +4,7 @@ import { SHIP_TUNING, SPACE_RADIUS } from '../config.js';
 import { PLANET_DEFS, SPACE_ANOMALIES, STAR_DEF } from '../world/starSystemData.js';
 import { hasDiscoveryPerk } from '../world/discoveryCodex.js';
 import { applyHazardDamage } from './resourceEconomy.js';
+import { ROUTE_MODE_BURN, ROUTE_MODE_DRIFT } from './routePlanner.js';
 
 function normalizeAngle(rad) {
   let a = rad;
@@ -61,7 +62,10 @@ export function createSpaceWorld(rng) {
     y: -175,
     vx: 0,
     vy: 0,
+    speed: 0,
     heading: -0.45,
+    driftAngle: 0,
+    turningDir: 0,
     rollBank: 0,
     thrusting: false,
     overdrive: false,
@@ -82,6 +86,7 @@ export function createSpaceWorld(rng) {
     asteroids,
     ship,
     selectedId: 'helios-4',
+    routeMode: ROUTE_MODE_DRIFT,
     autopilotActive: false,
     cameraX: ship.x,
     cameraY: ship.y,
@@ -114,11 +119,15 @@ export function createSpaceWorld(rng) {
     ship.y = -175;
     ship.vx = 0;
     ship.vy = 0;
+    ship.speed = 0;
     ship.heading = -0.45;
+    ship.driftAngle = 0;
+    ship.turningDir = 0;
     ship.rollBank = 0;
     ship.hitFlash = 0;
     ship.slingshotTimer = 0;
     state.selectedId = 'helios-4';
+    state.routeMode = ROUTE_MODE_DRIFT;
     state.autopilotActive = false;
     state.cameraX = ship.x;
     state.cameraY = ship.y;
@@ -167,6 +176,7 @@ export function createSpaceWorld(rng) {
 
     let ax = thrustVec.x;
     let ay = thrustVec.y;
+    let autoOverdrive = false;
     const manualMag = Math.hypot(ax, ay);
     if (manualMag > 0.08) {
       state.autopilotActive = false;
@@ -181,8 +191,19 @@ export function createSpaceWorld(rng) {
           ship.vx *= 0.5;
           ship.vy *= 0.5;
         } else {
-          ax = dx / dist;
-          ay = dy / dist;
+          const curSpd = Math.hypot(ship.vx, ship.vy);
+          const dirX = dx / dist;
+          const dirY = dy / dist;
+          const towardSpeed = ship.vx * dirX + ship.vy * dirY;
+          if (state.routeMode === ROUTE_MODE_DRIFT && towardSpeed > 158 && dist > 110) {
+            // Inertial coast phase: cut main engines to conserve propellant
+            ax = 0;
+            ay = 0;
+          } else {
+            ax = dirX;
+            ay = dirY;
+            autoOverdrive = state.routeMode === ROUTE_MODE_BURN && dist > 190 && econ.energy > 35;
+          }
         }
       } else {
         state.autopilotActive = false;
@@ -194,7 +215,7 @@ export function createSpaceWorld(rng) {
     ship.rcsMode = ship.thrusting && econ.fuel <= 0.1;
     ship.overdrive =
       ship.thrusting &&
-      wantsOverdrive &&
+      (wantsOverdrive || autoOverdrive) &&
       econ.fuel > 0.25 &&
       econ.energy >= SHIP_TUNING.overdriveEnergyCostPerSec * dt;
 
@@ -204,11 +225,13 @@ export function createSpaceWorld(rng) {
     const overdriveDiscount = hasDiscoveryPerk(log, 'cryoEfficiency') ? 0.75 : 1.0;
 
     let targetRoll = 0;
+    ship.turningDir = 0;
     if (ship.thrusting) {
       const nx = ax / inputMag;
       const ny = ay / inputMag;
       const desiredHeading = Math.atan2(ny, nx);
       const diff = normalizeAngle(desiredHeading - ship.heading);
+      ship.turningDir = Math.abs(diff) > 0.12 ? Math.sign(diff) : 0;
       ship.heading += diff * Math.min(1, dt * SHIP_TUNING.turnSpeed * 2.3);
       targetRoll = Math.max(-0.55, Math.min(0.55, diff * 0.9));
 
@@ -243,6 +266,8 @@ export function createSpaceWorld(rng) {
       ship.vx = (ship.vx / spd) * maxSpd;
       ship.vy = (ship.vy / spd) * maxSpd;
     }
+    ship.speed = Math.hypot(ship.vx, ship.vy);
+    ship.driftAngle = ship.speed > 18 ? normalizeAngle(Math.atan2(ship.vy, ship.vx) - ship.heading) : 0;
 
     ship.x += ship.vx * dt;
     ship.y += ship.vy * dt;

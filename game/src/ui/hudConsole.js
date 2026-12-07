@@ -1,9 +1,12 @@
-// Perimeter expedition console HUD, proportional meter bars, modal routing & pooled 3D->2D world callout tags.
+// Floating corner aerospace HUD, route decision telemetry, polar radar, discovery banner & modal routing.
 
 import { MODE_SPACE, MODE_SURFACE, MODE_TITLE, MODE_VICTORY } from '../config.js';
 import { DISCOVERY_CATALOG } from '../world/discoveryCodex.js';
 import { countRelayLocks } from '../sim/resourceEconomy.js';
+import { ROUTE_MODE_BURN, ROUTE_MODE_DRIFT, evaluateRouteOptions, getWorldPayoutMult } from '../sim/routePlanner.js';
+import { UPGRADE_DEFS, canAffordUpgrade } from '../sim/upgradeShop.js';
 import { renderAtlasModal, renderCodexModal, renderUpgradesModal } from './modalsView.js';
+import { renderTacticalRadar } from './tacticalRadar.js';
 
 function el(tag, className, text = '') {
   const node = document.createElement(tag);
@@ -28,18 +31,28 @@ export function createHudConsole(actions) {
     resRelays: document.getElementById('res-relays'),
     chipFuel: document.querySelector('[data-res="fuel"]'),
     chipHull: document.querySelector('[data-res="hull"]'),
+    upgradeReadyDot: document.getElementById('upgrade-ready-dot'),
+    discoveryBanner: document.getElementById('discovery-banner'),
+    bannerCat: document.getElementById('banner-cat'),
+    bannerReward: document.getElementById('banner-reward'),
+    bannerTitle: document.getElementById('banner-title'),
+    bannerPerk: document.getElementById('banner-perk'),
     missionDirective: document.getElementById('mission-directive'),
     pipHelios: document.getElementById('pip-helios'),
     pipVesper: document.getElementById('pip-vesper'),
     pipAurelia: document.getElementById('pip-aurelia'),
     pipArchive: document.getElementById('pip-archive'),
-    targetHeading: document.getElementById('target-heading'),
     targetName: document.getElementById('target-name'),
     targetClass: document.getElementById('target-class'),
+    specYield: document.getElementById('spec-yield'),
+    routeOptionsRow: document.getElementById('route-options-row'),
+    btnRouteBurn: document.getElementById('btn-route-burn'),
+    routeBurnMeta: document.getElementById('route-burn-meta'),
+    btnRouteDrift: document.getElementById('btn-route-drift'),
+    routeDriftMeta: document.getElementById('route-drift-meta'),
+    surfaceSpecsRow: document.getElementById('surface-specs-row'),
     specTemp: document.getElementById('spec-temp'),
     specGrav: document.getElementById('spec-grav'),
-    specAtmo: document.getElementById('spec-atmo'),
-    specHazard: document.getElementById('spec-hazard'),
     specSites: document.getElementById('spec-sites'),
     specRoute: document.getElementById('spec-route'),
     btnPrimary: document.getElementById('btn-context-primary'),
@@ -49,6 +62,9 @@ export function createHudConsole(actions) {
     btnPatchHull: document.getElementById('btn-patch-hull'),
     discoveryFeed: document.getElementById('discovery-feed'),
     logCount: document.getElementById('log-count'),
+    radarHeading: document.getElementById('radar-heading'),
+    speedReadout: document.getElementById('speed-readout'),
+    radarCanvas: document.getElementById('tactical-radar'),
     systemsBadges: document.getElementById('systems-badges'),
     controlHints: document.getElementById('control-hints'),
     cycleReadout: document.getElementById('cycle-readout'),
@@ -77,7 +93,6 @@ export function createHudConsole(actions) {
   let lastUpgradesFingerprint = '';
   let lastUpgradesModalFp = '';
 
-  // Pool of projected 3D->2D world callout elements
   const tagPool = [];
   for (let i = 0; i < 12; i += 1) {
     const tag = el('div', 'world-tag hidden');
@@ -122,7 +137,6 @@ export function createHudConsole(actions) {
   refs.btnResumeSave.addEventListener('click', () => actions.resumeSaved());
   document.getElementById('btn-atlas').addEventListener('click', () => openModal('atlas', actions.getSnapshot()));
   document.getElementById('btn-upgrades').addEventListener('click', () => openModal('upgrades', actions.getSnapshot()));
-  document.getElementById('btn-open-upgrades-side').addEventListener('click', () => openModal('upgrades', actions.getSnapshot()));
   document.getElementById('btn-codex').addEventListener('click', () => openModal('codex', actions.getSnapshot()));
   document.getElementById('btn-pause').addEventListener('click', () => openModal('pause', actions.getSnapshot()));
   refs.btnAudioTop.addEventListener('click', () => actions.toggleAudio());
@@ -148,6 +162,8 @@ export function createHudConsole(actions) {
     btn.addEventListener('click', closeAllModals);
   });
 
+  refs.btnRouteBurn.addEventListener('click', () => actions.setRouteMode(ROUTE_MODE_BURN));
+  refs.btnRouteDrift.addEventListener('click', () => actions.setRouteMode(ROUTE_MODE_DRIFT));
   refs.btnPrimary.addEventListener('click', () => actions.triggerPrimary());
   refs.btnScan.addEventListener('click', () => actions.triggerScan());
   refs.btnAutopilot.addEventListener('click', () => actions.toggleAutopilot());
@@ -194,7 +210,7 @@ export function createHudConsole(actions) {
     },
 
     sync(snap) {
-      const { mode, econ, upgrades, log, spaceState, surface, saveStatus } = snap;
+      const { mode, econ, upgrades, log, fx, spaceState, surface, saveStatus } = snap;
       refs.titleOverlay.classList.toggle('hidden', mode !== MODE_TITLE);
 
       if (mode === MODE_VICTORY) {
@@ -225,57 +241,82 @@ export function createHudConsole(actions) {
       refs.chipFuel?.classList.toggle('warn', econ.fuel < 22);
       refs.chipHull?.classList.toggle('warn', econ.hull < 35);
 
+      const hasAffordableUpg = UPGRADE_DEFS.some((u) => canAffordUpgrade(econ, upgrades, u.id));
+      refs.upgradeReadyDot?.classList.toggle('hidden', !hasAffordableUpg);
+
+      // Top-center Discovery Milestone Banner
+      if (fx?.banner) {
+        refs.discoveryBanner.classList.remove('hidden');
+        refs.discoveryBanner.style.borderColor = fx.banner.color;
+        refs.bannerCat.textContent = fx.banner.category;
+        refs.bannerCat.style.color = fx.banner.color;
+        refs.bannerReward.textContent = fx.banner.rewardText;
+        refs.bannerTitle.textContent = fx.banner.title;
+        refs.bannerPerk.textContent = fx.banner.perkLabel ? `NEXT MOVE: ${fx.banner.perkLabel.replace(/^PERK:\s*/i, '')}` : fx.banner.summary;
+      } else {
+        refs.discoveryBanner.classList.add('hidden');
+      }
+
       refs.pipHelios.classList.toggle('active', Boolean(econ.relayLocks['helios-4']));
       refs.pipVesper.classList.toggle('active', Boolean(econ.relayLocks['vesper-9']));
       refs.pipAurelia.classList.toggle('active', Boolean(econ.relayLocks.aurelia));
       refs.pipArchive.classList.toggle('active', locks >= 3 || econ.archiveRestored);
 
-      if (econ.archiveRestored) {
-        refs.missionDirective.textContent = 'First Light Core Nexus restored! Continue surveying deep Cygnus-Prime or enter Nyx-17 vaults.';
-      } else if (locks >= 3) {
-        refs.missionDirective.textContent = '3/3 Relays Locked! Fly to The Silent Archive in the outer sector, land M.A.R.V., and awaken Core Nexus.';
-      } else {
-        refs.missionDirective.textContent = `Triangulate First Light Relays (${locks}/3) on Helios-4, Vesper-9, and Aurelia to unlock The Silent Archive.`;
-      }
-
       if (mode === MODE_SURFACE && surface) {
         const pDef = spaceState.planets.find((p) => p.id === surface.planetId);
-        refs.targetHeading.textContent = 'SURFACE SURVEY';
+        const mult = getWorldPayoutMult(surface.planetId);
         refs.targetName.textContent = surface.planetName;
         refs.targetClass.textContent = pDef?.subtitle ?? 'Planetary Biome';
+        refs.specYield.textContent = `${mult.toFixed(1)}x YIELD`;
+        refs.routeOptionsRow.classList.add('hidden');
+        refs.surfaceSpecsRow.classList.remove('hidden');
         refs.specTemp.textContent = pDef?.temperature ?? '-';
         refs.specGrav.textContent = pDef?.gravity ?? '-';
-        refs.specAtmo.textContent = pDef?.atmosphere ?? '-';
-        refs.specHazard.textContent = pDef?.hazardLevel.split(' ')[0] ?? '-';
         const collected = surface.nodes.filter((n) => n.collected).length;
-        refs.specSites.textContent = `${collected} / ${surface.nodes.length}`;
+        refs.specSites.textContent = `${collected}/${surface.nodes.length}`;
         const distLZ = Math.round(Math.hypot(surface.lander.x - surface.rover.x, surface.lander.y - surface.rover.y));
-        refs.specRoute.textContent = `${distLZ} m LZ`;
+        refs.specRoute.textContent = `${distLZ} m`;
 
+        refs.missionDirective.textContent = surface.rover.nearNodeId
+          ? 'Target in laser range — hold [E] to excavate & log discovery.'
+          : `Drive M.A.R.V. to beacon (${collected}/${surface.nodes.length} sites) or return to LZ Lander.`;
         refs.btnPrimary.textContent = surface.rover.nearNodeId
-          ? 'EXCAVATE / LOCK [E]'
+          ? 'EXCAVATE [E]'
           : surface.rover.nearLander
             ? 'BOARD & REFINE [E]'
-            : 'RETURN TO ORBIT';
+            : 'RETURN ORBIT';
         refs.btnPrimary.disabled = false;
-        refs.btnScan.textContent = 'SPECTROGRAPH [F]';
-        refs.btnAutopilot.textContent = 'RE-CENTER LANDER';
-        refs.controlHints.textContent = 'WASD/Arrows: Drive M.A.R.V. · F: Spectrograph · E: Excavate / Ascend · SPACE: Brake · U: Upgrades';
+        refs.btnScan.textContent = 'SCAN [F]';
+        refs.btnAutopilot.textContent = 'TO LANDER';
+
+        refs.radarHeading.textContent = 'SURFACE RADAR';
+        refs.speedReadout.textContent = `${Math.round(surface.rover.speed)} m/s`;
+        refs.controlHints.textContent = 'WASD/Arrows: Drive M.A.R.V. · F: Spectrograph · E: Excavate / Ascend · SPACE: Brake · Drag: Yaw · U: Upgrades';
       } else {
         const target = spaceState.planets.find((p) => p.id === spaceState.selectedId)
           ?? spaceState.anomalies.find((a) => a.id === spaceState.selectedId)
           ?? spaceState.planets[0];
-        const dist = Math.round(Math.hypot(target.x - spaceState.ship.x, target.y - spaceState.ship.y));
-        const estFuel = Math.max(1, Math.round(dist * 0.036));
-        refs.targetHeading.textContent = 'SELECTED WORLD';
+        const plan = evaluateRouteOptions(spaceState.ship, target, econ, upgrades, spaceState.planets);
         refs.targetName.textContent = target.name;
-        refs.targetClass.textContent = target.classification ?? target.kind;
-        refs.specTemp.textContent = target.temperature ?? '-270°C';
-        refs.specGrav.textContent = target.gravity ?? '0.0 g';
-        refs.specAtmo.textContent = target.atmosphere ?? 'Vacuum';
-        refs.specHazard.textContent = target.hazardLevel ? target.hazardLevel.split(' ')[0] : 'Signal';
-        refs.specSites.textContent = target.totalSites ? `${target.collectedSites} / ${target.totalSites}` : target.salvaged ? 'SALVAGED' : 'ACTIVE';
-        refs.specRoute.textContent = `${dist} Gm (-${estFuel}F)`;
+        refs.targetClass.textContent = `${target.classification ?? target.kind} · ${plan.distGm} Gm`;
+        refs.specYield.textContent = `${plan.payoutMult.toFixed(1)}x YIELD`;
+
+        refs.routeOptionsRow.classList.remove('hidden');
+        refs.surfaceSpecsRow.classList.add('hidden');
+        refs.btnRouteBurn.classList.toggle('active', spaceState.routeMode === ROUTE_MODE_BURN);
+        refs.btnRouteDrift.classList.toggle('active', spaceState.routeMode === ROUTE_MODE_DRIFT);
+        const burnReturn = plan.burnReturnMargin >= 0 ? `RET +${plan.burnReturnMargin}F` : `LOW FUEL`;
+        const driftReturn = plan.driftReturnMargin >= 0 ? `RET +${plan.driftReturnMargin}F` : `LOW FUEL`;
+        refs.routeBurnMeta.textContent = `-${plan.burnFuel}F · ${plan.burnCycles}C (${burnReturn})`;
+        refs.routeDriftMeta.textContent = `-${plan.driftFuel}F · ${plan.driftCycles}C (${driftReturn})`;
+
+        if (econ.archiveRestored) {
+          refs.missionDirective.textContent = 'Core Nexus restored! Survey outer Nyx-17 vaults (2.5x) or deep-space relics.';
+        } else if (locks >= 3) {
+          refs.missionDirective.textContent = '3/3 Relays Locked! Fly to The Silent Archive & awaken Core Nexus.';
+        } else {
+          refs.missionDirective.textContent = `Relays (${locks}/3) · Skim corona (175-350 Gm) for free fuel${plan.slingshotEnRoute ? ' · Slingshot en route!' : '.'}`;
+        }
 
         const inOrbit = spaceState.ship.orbitCandidateId;
         const nearAnom = spaceState.ship.nearestAnomalyId;
@@ -284,26 +325,32 @@ export function createHudConsole(actions) {
           const lockedByRelays = orbPlanet.requiresLocks > locks;
           const lockedByHull = orbPlanet.requiresShieldLevel > (upgrades.hull ?? 0);
           refs.btnPrimary.textContent = lockedByRelays
-            ? `LOCKED (${locks}/3 RELAYS)`
+            ? `LOCKED (${locks}/3)`
             : lockedByHull
               ? 'NEEDS HULL MK-I'
               : `LAND ${orbPlanet.name} [E]`;
           refs.btnPrimary.disabled = lockedByRelays || lockedByHull;
         } else if (nearAnom) {
-          refs.btnPrimary.textContent = 'SALVAGE SIGNAL [E]';
+          refs.btnPrimary.textContent = 'SALVAGE [E]';
           refs.btnPrimary.disabled = false;
         } else {
-          refs.btnPrimary.textContent = 'ENTER ORBIT TO LAND';
+          refs.btnPrimary.textContent = 'ENTER ORBIT [E]';
           refs.btnPrimary.disabled = true;
         }
-        refs.btnScan.textContent = 'PULSE SCAN [F]';
-        refs.btnAutopilot.textContent = spaceState.autopilotActive ? 'CANCEL AUTOPILOT' : 'AUTOPILOT ROUTE';
-        refs.controlHints.textContent = 'WASD/Arrows: Thrust · SPACE: Overdrive · F: Scan Pulse · E: Land/Salvage · Drag: Orbit · Wheel: Zoom';
+        refs.btnScan.textContent = 'SCAN [F]';
+        refs.btnAutopilot.textContent = spaceState.autopilotActive ? 'STOP AUTO' : 'AUTOPILOT';
+
+        refs.radarHeading.textContent = 'STAR CHART [M]';
+        const modeTag = spaceState.ship.overdrive ? 'OVR' : spaceState.routeMode === ROUTE_MODE_DRIFT ? 'DRIFT' : 'BURN';
+        refs.speedReadout.textContent = `${Math.round(spaceState.ship.speed)} u/s · ${modeTag}`;
+        refs.controlHints.textContent = 'WASD/Arrows: Thrust · SPACE: Overdrive · F: Scan Pulse · E: Land/Salvage · G: Drift/Burn · Drag: Orbit';
       }
 
       refs.btnSynthFuel.disabled = econ.minerals < 6 || econ.energy < 22 || econ.fuel >= econ.maxFuel;
       refs.btnPatchHull.disabled = econ.minerals < 8 || econ.energy < 15 || econ.hull >= econ.maxHull;
       refs.cycleReadout.textContent = `CYCLE ${econ.cycles.toFixed(1)} · ${saveStatus}`;
+
+      renderTacticalRadar(refs.radarCanvas, snap);
 
       const logFp = `${log.entries.length}:${log.entries[0]?.id ?? ''}`;
       if (logFp !== lastLogFingerprint) {
@@ -324,7 +371,7 @@ export function createHudConsole(actions) {
             top.append(el('span', 'log-cycle', `CYC ${item.cycle.toFixed(1)}`));
             card.append(top);
             card.append(el('div', 'log-title', item.title));
-            if (item.perkLabel) card.append(el('div', 'log-perk', item.perkLabel));
+            if (item.perkLabel) card.append(el('div', 'log-perk', `NEXT MOVE: ${item.perkLabel.replace(/^PERK:\s*/i, '')}`));
             card.append(el('div', 'log-reward', item.rewardText));
             refs.discoveryFeed.append(card);
           }
@@ -345,7 +392,7 @@ export function createHudConsole(actions) {
           ['DRL', upgrades.drillRig],
         ];
         for (const [k, v] of labels) {
-          refs.systemsBadges.append(el('span', `sys-pill ${v > 0 ? 'upgraded' : ''}`, `${k} ${v}`));
+          refs.systemsBadges.append(el('span', `sys-pill ${v > 0 ? 'upgraded' : ''}`, `${k}${v}`));
         }
       }
 

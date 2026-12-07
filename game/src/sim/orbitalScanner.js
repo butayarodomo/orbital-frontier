@@ -2,6 +2,7 @@
 
 import { SHIP_TUNING } from '../config.js';
 import { hasDiscoveryPerk, recordDiscovery } from '../world/discoveryCodex.js';
+import { getWorldPayoutMult } from './routePlanner.js';
 
 export function triggerSpaceScan(spaceWorld, econ, upgrades, log, fx) {
   if (spaceWorld.state.scanPulse && spaceWorld.state.scanPulse.progress < 0.72) {
@@ -55,14 +56,17 @@ export function stepSpaceScan(spaceWorld, econ, upgrades, log, fx, dt, callbacks
       pulse.hitIds.add(p.id);
       if (!p.scanned) {
         p.scanned = true;
-        const gainedData = Math.round(14 * dataMult);
+        const mult = getWorldPayoutMult(p.id);
+        const gainedData = Math.round(14 * dataMult * mult);
         econ.data += gainedData;
         newlyFound.push({ kind: 'planet', id: p.id, name: p.name, gainedData });
         if (callbacks.onScanHit) callbacks.onScanHit();
         if (fx) {
-          fx.spawnCallout(p.x, p.y - p.radius - 28, `ORBITAL SURVEY: ${p.name}`, '#7dd3fc', `+${gainedData} DATA · ${p.classification}`, 2.6);
+          fx.spawnEchoRing(p.x, p.y, p.radius * 1.15, p.isRelayTarget ? '#fbbf24' : '#38bdf8');
+          fx.spawnCallout(p.x, p.y - p.radius - 28, `ORBITAL SURVEY: ${p.name}`, '#7dd3fc', `+${gainedData} DATA · ${mult.toFixed(1)}x YIELD`, 2.6);
         }
       } else if (fx) {
+        fx.spawnEchoRing(p.x, p.y, p.radius * 1.08, '#38bdf8');
         fx.spawnCallout(p.x, p.y - p.radius - 26, `${p.name} TELEMETRY`, '#38bdf8', `${p.collectedSites}/${p.totalSites} SITES`, 1.7);
       }
     }
@@ -84,6 +88,8 @@ export function stepSpaceScan(spaceWorld, econ, upgrades, log, fx, dt, callbacks
         newlyFound.push({ kind: 'anomaly', id: a.id, name: a.name, entry });
         if (callbacks.onDiscovery) callbacks.onDiscovery(false);
         if (fx) {
+          fx.spawnEchoRing(a.x, a.y, a.radius * 1.4, '#fbbf24');
+          fx.triggerDiscoveryBanner(entry, `+${a.rewardMinerals} MIN · +${gainedData} DATA · +${a.rewardFuel} FUEL`);
           fx.spawnCallout(a.x, a.y - 34, a.name, '#fbbf24', `+${a.rewardMinerals} MIN · +${gainedData} DATA · +${a.rewardFuel} FUEL`, 2.6);
         }
       }

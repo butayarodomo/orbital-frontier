@@ -5,6 +5,7 @@ import { recordDiscovery } from '../world/discoveryCodex.js';
 import { createPlanetSurface } from '../world/planetaryTerrain.js';
 import { triggerSpaceScan, stepSpaceScan } from '../sim/orbitalScanner.js';
 import { completeNodeExtraction, stepSurface, triggerSurfaceScan } from '../sim/roverPhysics.js';
+import { ROUTE_MODE_BURN, ROUTE_MODE_DRIFT } from '../sim/routePlanner.js';
 import { syncEconomyFromUpgrades } from '../sim/upgradeShop.js';
 
 export function stageShotScene(shotName, ctx) {
@@ -13,7 +14,7 @@ export function stageShotScene(shotName, ctx) {
   fx.clearAll();
 
   if (shotName === 'space') {
-    // 01 — Deep Space Exploration: Tilted 3D Cygnus-Prime system, USV Aurelion firing engines & interferometer pulse toward ringed Vesper-9
+    // 01 — HERO COVER: Close orbital 3D vista of ringed Vesper-9, Cygnus-Prime, Helios-4, & USV Aurelion scanning in Drift route
     setMode(MODE_SPACE);
     setSurface(null);
     upgrades.thruster = 1;
@@ -31,31 +32,33 @@ export function stageShotScene(shotName, ctx) {
     const helios = spaceWorld.state.planets.find((p) => p.id === 'helios-4');
     const vesper = spaceWorld.state.planets.find((p) => p.id === 'vesper-9');
     const aurelia = spaceWorld.state.planets.find((p) => p.id === 'aurelia');
-    helios.angle = -0.35;
+    helios.angle = -0.34;
     helios.x = Math.cos(helios.angle) * helios.orbitRadius;
     helios.y = Math.sin(helios.angle) * helios.orbitRadius;
-    vesper.angle = 0.36;
+    vesper.angle = 0.24;
     vesper.x = Math.cos(vesper.angle) * vesper.orbitRadius;
     vesper.y = Math.sin(vesper.angle) * vesper.orbitRadius;
-    aurelia.angle = -0.62;
+    aurelia.angle = -0.58;
     aurelia.x = Math.cos(aurelia.angle) * aurelia.orbitRadius;
     aurelia.y = Math.sin(aurelia.angle) * aurelia.orbitRadius;
 
     helios.visited = true;
     helios.scanned = true;
     helios.collectedSites = 4;
-    vesper.scanned = true;
+    vesper.scanned = false;
     spaceWorld.state.selectedId = 'vesper-9';
-    spaceWorld.state.zoom = 0.59;
-    spaceWorld.state.cameraYaw = -0.52;
-    spaceWorld.state.cameraPitch = 0.62;
+    spaceWorld.state.routeMode = ROUTE_MODE_DRIFT;
+    spaceWorld.state.zoom = 0.94;
+    spaceWorld.state.cameraYaw = 0.82;
+    spaceWorld.state.cameraPitch = 0.44;
 
     recordDiscovery(log, 'space-probe-k01', 1.2);
     recordDiscovery(log, 'helios-fulgurite', 2.8);
     recordDiscovery(log, 'helios-obelisk', 4.1);
 
-    const sx = 520;
-    const sy = 55;
+    // Position ship sweeping diagonally toward ringed Vesper-9 so ship + scan cone + Vesper-9 + Cygnus-Prime compose cleanly
+    const sx = vesper.x - 290;
+    const sy = vesper.y - 165;
     spaceWorld.state.ship.x = sx;
     spaceWorld.state.ship.y = sy;
     const ang = Math.atan2(vesper.y - sy, vesper.x - sx);
@@ -70,12 +73,11 @@ export function stageShotScene(shotName, ctx) {
       fx.step(SIM_STEP);
     }
     fx.callouts.length = 0;
-    spaceWorld.state.cameraX = 590;
-    spaceWorld.state.cameraY = -65;
-    fx.spawnCallout(sx, sy - 42, 'INTERFEROMETER PULSE', '#38bdf8', 'RANGE 598 Gm · ACTIVE', 2.4, 16);
-    fx.spawnCallout(vesper.x, vesper.y - 68, 'RELAY 2/3 TARGET', '#fbbf24', 'CRYO-OCEANIC SUPER-EARTH', 2.8, 22);
+    spaceWorld.state.cameraX = (sx + vesper.x) * 0.5 - 35;
+    spaceWorld.state.cameraY = (sy + vesper.y) * 0.5 + 12;
+    fx.spawnCallout(sx - 55, sy - 65, 'INTERFEROMETER SCAN', '#38bdf8', 'RANGE 598 Gm · ACTIVE', 2.4, 18);
   } else if (shotName === 'surface') {
-    // 02 — Planetary Surface: Articulated 6-wheel M.A.R.V. Pathfinder driving across sculpted 3D Vesper-9 ice ridges near crystals & LZ Lander
+    // 02 — Planetary Surface: Articulated 6-wheel M.A.R.V. on Vesper-9 ice ridge beneath ringed gas giant sky monument
     const vesper = spaceWorld.state.planets.find((p) => p.id === 'vesper-9');
     vesper.scanned = true;
     vesper.visited = true;
@@ -88,7 +90,7 @@ export function stageShotScene(shotName, ctx) {
     econ.hull = 92;
     econ.minerals = 34;
     econ.data = 88;
-    econ.cargo = 16;
+    econ.cargo = 22;
     econ.cycles = 7.4;
     econ.relayLocks['helios-4'] = true;
 
@@ -100,11 +102,12 @@ export function stageShotScene(shotName, ctx) {
     setMode(MODE_SURFACE);
     surface.nodes[2].collected = true;
     surface.nodes[0].pinged = true;
-    surface.obstacles = surface.obstacles.filter((o) => Math.hypot(o.x - 580, o.y - 890) > 150);
-    surface.rover.x = 505;
-    surface.rover.y = 910;
-    surface.rover.heading = -0.24;
+    surface.obstacles = surface.obstacles.filter((o) => Math.hypot(o.x - 550, o.y - 910) > 155);
+    surface.rover.x = 530;
+    surface.rover.y = 925;
+    surface.rover.heading = -0.22;
     surface.rover.nearNodeId = surface.nodes[0].id;
+    surface.cameraYaw = -0.18;
 
     for (let i = 0; i < 20; i += 1) {
       stepSurface(surface, SIM_STEP, { x: 0.94, y: -0.25 }, false, false, econ, upgrades, log, fx);
@@ -116,7 +119,7 @@ export function stageShotScene(shotName, ctx) {
       fx.step(SIM_STEP);
     }
   } else if (shotName === 'discovery') {
-    // 03 — Scientific Discovery: M.A.R.V. Pathfinder calibrating Solar Harmonic Obelisk on Helios-4 canyons with active laser & skyward beam
+    // 03 — Discovery Moment: M.A.R.V. excavating Solar Harmonic Obelisk on Helios-4 canyon with Milestone Banner
     const helios = spaceWorld.state.planets.find((p) => p.id === 'helios-4');
     helios.scanned = true;
     helios.visited = true;
@@ -129,7 +132,7 @@ export function stageShotScene(shotName, ctx) {
     econ.hull = 128;
     econ.minerals = 32;
     econ.data = 74;
-    econ.cargo = 14;
+    econ.cargo = 18;
     econ.cycles = 5.3;
 
     recordDiscovery(log, 'space-probe-k01', 1.4);
@@ -144,6 +147,7 @@ export function stageShotScene(shotName, ctx) {
     surface.rover.y = relayNode.y + 44;
     surface.rover.heading = Math.atan2(relayNode.y - surface.rover.y, relayNode.x - surface.rover.x);
     surface.rover.nearNodeId = relayNode.id;
+    surface.cameraYaw = -0.06;
 
     for (let i = 0; i < 12; i += 1) {
       stepSurface(surface, SIM_STEP, { x: 0, y: 0 }, false, true, econ, upgrades, log, fx);
@@ -154,7 +158,7 @@ export function stageShotScene(shotName, ctx) {
     surface.rover.extractingId = relayNode.id;
     for (let i = 0; i < 6; i += 1) fx.step(SIM_STEP);
   } else if (shotName === 'progression') {
-    // 04 — Progression: 3/3 Gold Relay Triangulation Beams converging on The Silent Archive Dyson Ring as Mk-II USV Aurelion approaches in Overdrive
+    // 04 — Progression: 3/3 Relays converging on The Silent Archive Citadel as Mk-III USV Aurelion approaches in Overdrive
     setMode(MODE_SPACE);
     setSurface(null);
     upgrades.thruster = 2;
@@ -188,12 +192,13 @@ export function stageShotScene(shotName, ctx) {
       }
     }
     spaceWorld.state.selectedId = 'silent-archive';
-    spaceWorld.state.zoom = 1.12;
-    spaceWorld.state.cameraYaw = 0.68;
-    spaceWorld.state.cameraPitch = 0.44;
+    spaceWorld.state.routeMode = ROUTE_MODE_BURN;
+    spaceWorld.state.zoom = 1.06;
+    spaceWorld.state.cameraYaw = 0.72;
+    spaceWorld.state.cameraPitch = 0.42;
 
-    spaceWorld.state.ship.x = archive.x - 245;
-    spaceWorld.state.ship.y = archive.y + 110;
+    spaceWorld.state.ship.x = archive.x - 325;
+    spaceWorld.state.ship.y = archive.y + 145;
     const ang = Math.atan2(archive.y - spaceWorld.state.ship.y, archive.x - spaceWorld.state.ship.x);
     spaceWorld.state.ship.heading = ang;
     spaceWorld.state.ship.vx = Math.cos(ang) * 165;
@@ -201,7 +206,7 @@ export function stageShotScene(shotName, ctx) {
 
     recordDiscovery(log, 'helios-obelisk', 4.1);
     recordDiscovery(log, 'vesper-relay-dome', 8.3);
-    recordDiscovery(log, 'aurelia-conduit', 12.1);
+    const conduitEntry = recordDiscovery(log, 'aurelia-conduit', 12.1);
     recordDiscovery(log, 'nyx-core-crystal', 13.7);
 
     triggerSpaceScan(spaceWorld, econ, upgrades, log, fx);
@@ -211,9 +216,9 @@ export function stageShotScene(shotName, ctx) {
       fx.step(SIM_STEP);
     }
     fx.callouts.length = 0;
-    spaceWorld.state.cameraX = archive.x - 108;
-    spaceWorld.state.cameraY = archive.y + 42;
-    fx.spawnCallout(archive.x, archive.y - 88, 'ARCHIVE VEIL BROKEN · 3/3 RELAYS', '#fbbf24', 'MK-II CRUISER ON APPROACH', 3.0, 28);
+    spaceWorld.state.cameraX = archive.x - 140;
+    spaceWorld.state.cameraY = archive.y + 52;
+    fx.triggerDiscoveryBanner(conduitEntry, '3/3 RELAYS CONVERGED · ARCHIVE VEIL UNLOCKED');
   }
 }
 
@@ -236,6 +241,7 @@ export function buildTextSnapshot(ctx) {
       archiveRestored: econ.archiveRestored,
       slingshotCharges: econ.slingshotCharges,
     },
+    routeMode: spaceWorld.state.routeMode,
     perks: [...log.perks],
     upgrades,
     discoveriesCount: log.entries.length,

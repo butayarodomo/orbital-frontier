@@ -72,10 +72,11 @@ export function createHdrBloomPipeline(renderer, initialWidth, initialHeight) {
     uniforms: {
       tScene: { value: null },
       tBloom: { value: null },
-      uBloomStrength: { value: 0.42 },
-      uExposure: { value: 1.06 },
-      uVignette: { value: 0.24 },
+      uBloomStrength: { value: 0.36 },
+      uExposure: { value: 1.08 },
+      uVignette: { value: 0.16 },
       uFlash: { value: 0.0 },
+      uPulseStrength: { value: 0.0 },
     },
     vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
     fragmentShader: `
@@ -85,6 +86,7 @@ export function createHdrBloomPipeline(renderer, initialWidth, initialHeight) {
       uniform float uExposure;
       uniform float uVignette;
       uniform float uFlash;
+      uniform float uPulseStrength;
       varying vec2 vUv;
 
       vec3 acesFilmic(vec3 x) {
@@ -97,13 +99,19 @@ export function createHdrBloomPipeline(renderer, initialWidth, initialHeight) {
       }
 
       void main() {
-        vec3 hdr = clamp(texture2D(tScene, vUv).rgb, vec3(0.0), vec3(14.0));
-        vec3 glow = clamp(texture2D(tBloom, vUv).rgb, vec3(0.0), vec3(12.0));
+        vec2 uv = vUv;
+        float dist = distance(uv, vec2(0.5));
+        if (uPulseStrength > 0.001) {
+          vec2 dir = normalize(uv - vec2(0.5) + vec2(1e-5));
+          float ring = exp(-pow((dist - 0.36) * 10.0, 2.0));
+          uv -= dir * ring * uPulseStrength * 0.012;
+        }
+        vec3 hdr = clamp(texture2D(tScene, uv).rgb, vec3(0.0), vec3(14.0));
+        vec3 glow = clamp(texture2D(tBloom, uv).rgb, vec3(0.0), vec3(12.0));
         vec3 combined = (hdr + glow * uBloomStrength) * uExposure;
         combined += vec3(0.18, 0.45, 0.72) * clamp(uFlash, 0.0, 0.5);
         vec3 mapped = acesFilmic(combined);
-        float dist = distance(vUv, vec2(0.5));
-        float vig = mix(1.0, smoothstep(0.86, 0.34, dist), uVignette);
+        float vig = mix(1.0, smoothstep(0.9, 0.36, dist), uVignette);
         mapped *= vig;
         vec3 srgb = pow(max(vec3(0.0001), mapped), vec3(1.0 / 2.2));
         gl_FragColor = vec4(srgb, 1.0);
@@ -129,7 +137,7 @@ export function createHdrBloomPipeline(renderer, initialWidth, initialHeight) {
       blurV.setSize(Math.max(2, rw >> 2), Math.max(2, rh >> 2));
     },
 
-    render(scene, camera, flashIntensity = 0) {
+    render(scene, camera, flashIntensity = 0, pulseStrength = 0) {
       if (!supported) {
         renderer.setRenderTarget(null);
         renderer.render(scene, camera);
@@ -178,6 +186,7 @@ export function createHdrBloomPipeline(renderer, initialWidth, initialHeight) {
       compositeMat.uniforms.tScene.value = sceneRT.texture;
       compositeMat.uniforms.tBloom.value = blurV.texture;
       compositeMat.uniforms.uFlash.value = flashIntensity;
+      compositeMat.uniforms.uPulseStrength.value = pulseStrength;
       renderer.setRenderTarget(null);
       renderer.render(passScene, orthoCam);
     },

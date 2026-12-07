@@ -25,6 +25,7 @@ mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 
 - **W / A / S / D** or **Arrow Keys**: Thrust & steer spacecraft in deep space, or drive 6-wheel rover across planetary terrain
 - **SPACE**: Thruster overdrive burn (space) / emergency brake (surface)
+- **G**: Toggle route strategy (`DIRECT BURN` fast vs. `GRAVITY DRIFT` fuel-saving inertial coast)
 - **F**: Emit active interferometric scan pulse (space) or spectrograph terrain pulse (surface)
 - **E**: Orbit / land / salvage anomaly / excavate mineral vein or lock First Light Relay
 - **M**: Toggle Stellar Navigation Atlas & Route Planner

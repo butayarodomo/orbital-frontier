@@ -57,77 +57,98 @@
 
       <nav class="top-actions">
         <button type="button" class="nav-btn" id="btn-atlas">ATLAS [M]</button>
-        <button type="button" class="nav-btn" id="btn-upgrades">BAY [U]</button>
+        <button type="button" class="nav-btn" id="btn-upgrades">BAY [U]<span class="ready-dot hidden" id="upgrade-ready-dot"></span></button>
         <button type="button" class="nav-btn" id="btn-codex">CODEX [L]</button>
         <button type="button" class="nav-btn" id="btn-audio">AUDIO ON</button>
-        <button type="button" class="nav-btn" id="btn-pause">MENU [ESC]</button>
+        <button type="button" class="nav-btn" id="btn-pause">MENU</button>
       </nav>
     </header>
 
-    <!-- Slim Left Navigation & Target Telemetry Rail -->
-    <aside id="left-rail" class="console-panel">
-      <section class="rail-section">
-        <h2 class="rail-heading">MISSION ROUTE</h2>
-        <p id="mission-directive" class="directive-text">
-          Triangulate 3 First Light Relays across Helios-4, Vesper-9, and Aurelia to unlock The Silent Archive.
-        </p>
-        <div class="relay-pips" id="relay-pips">
-          <span class="pip" id="pip-helios">H4</span>
-          <span class="pip" id="pip-vesper">V9</span>
-          <span class="pip" id="pip-aurelia">AU</span>
-          <span class="pip archive-pip" id="pip-archive">ARCHIVE</span>
-        </div>
-      </section>
+    <!-- Top-Center Discovery & Milestone Banner (visible on active finds) -->
+    <section id="discovery-banner" class="console-panel discovery-banner hidden" aria-live="polite">
+      <div class="banner-head">
+        <span class="banner-cat" id="banner-cat">FIRST LIGHT RELAY</span>
+        <span class="banner-reward" id="banner-reward">+14 MIN · +56 DATA · +10 FUEL</span>
+      </div>
+      <div class="banner-title" id="banner-title">Solar Harmonic Obelisk</div>
+      <div class="banner-perk" id="banner-perk">NEXT MOVE: -20% Scan Energy Cost</div>
+    </section>
 
-      <section class="rail-section">
-        <h2 class="rail-heading" id="target-heading">SELECTED WORLD</h2>
-        <div id="target-card" class="target-card">
-          <div class="target-name" id="target-name">HELIOS-4</div>
-          <div class="target-class" id="target-class">Terrestrial Silicate</div>
-          <dl class="target-specs" id="target-specs">
-            <div><dt>TEMP</dt><dd id="spec-temp">+64°C</dd></div>
-            <div><dt>GRAV</dt><dd id="spec-grav">0.92 g</dd></div>
-            <div><dt>HAZARD</dt><dd id="spec-hazard">Low</dd></div>
-            <div><dt>SITES</dt><dd id="spec-sites">0 / 6</dd></div>
-            <div><dt>ATMO</dt><dd id="spec-atmo">Thin CO2</dd></div>
-            <div><dt>ROUTE</dt><dd id="spec-route">240 Gm</dd></div>
-          </dl>
-        </div>
-      </section>
-
-      <section class="rail-section action-stack">
-        <button type="button" class="action-btn primary" id="btn-context-primary">ENTER ORBIT TO LAND</button>
-        <button type="button" class="action-btn" id="btn-context-scan">PULSE SCAN [F]</button>
-        <button type="button" class="action-btn" id="btn-context-autopilot">AUTOPILOT ROUTE</button>
-        <div class="field-fab-row">
-          <button type="button" class="mini-btn" id="btn-synth-fuel" title="6 Minerals + 22 Energy -> +26 Fuel">+FUEL (6M)</button>
-          <button type="button" class="mini-btn" id="btn-patch-hull" title="8 Minerals + 15 Energy -> +28 Hull">+HULL (8M)</button>
-        </div>
-      </section>
+    <!-- Top-Right Compact Discovery Log -->
+    <aside id="right-rail" class="console-panel corner-pod">
+      <div class="rail-header-row">
+        <h2 class="rail-heading">DISCOVERY LOG</h2>
+        <span class="log-count" id="log-count">0 / 16</span>
+      </div>
+      <div id="discovery-feed" class="discovery-feed"></div>
     </aside>
 
-    <!-- Compact Top-Right Discovery Log & Active Systems -->
-    <aside id="right-rail" class="console-panel">
-      <section class="rail-section log-section">
-        <div class="rail-header-row">
-          <h2 class="rail-heading">DISCOVERY LOG</h2>
-          <span class="log-count" id="log-count">0 / 16</span>
+    <!-- Bottom-Left Compact Route Decision & Context Action Deck -->
+    <section id="route-deck" class="console-panel corner-pod">
+      <div class="deck-top">
+        <div class="deck-title-wrap">
+          <div class="target-name" id="target-name">HELIOS-4</div>
+          <div class="target-class" id="target-class">Terrestrial Silicate</div>
         </div>
-        <div id="discovery-feed" class="discovery-feed"></div>
-      </section>
+        <div class="deck-badges">
+          <span class="yield-badge" id="spec-yield">1.0x YIELD</span>
+          <div class="relay-pips" id="relay-pips">
+            <span class="pip" id="pip-helios">H4</span>
+            <span class="pip" id="pip-vesper">V9</span>
+            <span class="pip" id="pip-aurelia">AU</span>
+            <span class="pip archive-pip" id="pip-archive">ARC</span>
+          </div>
+        </div>
+      </div>
 
-      <section class="rail-section systems-footer">
-        <div class="rail-header-row">
-          <h2 class="rail-heading">SHIP SYSTEMS</h2>
-          <button type="button" class="link-btn" id="btn-open-upgrades-side">UPGRADE [U]</button>
-        </div>
-        <div id="systems-badges" class="systems-badges"></div>
-      </section>
+      <p id="mission-directive" class="directive-text">
+        Triangulate 3 Relays (H4, V9, AU) to unlock The Silent Archive.
+      </p>
+
+      <!-- Route Burn vs Drift Comparison (Space Mode) -->
+      <div id="route-options-row" class="route-options-row">
+        <button type="button" class="route-opt-btn" id="btn-route-burn">
+          <span class="opt-label">DIRECT BURN</span>
+          <span class="opt-meta" id="route-burn-meta">-12F · 0.5C</span>
+        </button>
+        <button type="button" class="route-opt-btn active" id="btn-route-drift">
+          <span class="opt-label">GRAVITY DRIFT [G]</span>
+          <span class="opt-meta" id="route-drift-meta">-6F · 1.0C</span>
+        </button>
+      </div>
+
+      <!-- Surface Biome Telemetry Strip (Surface Mode) -->
+      <dl id="surface-specs-row" class="surface-specs-row hidden">
+        <div><dt>TEMP</dt><dd id="spec-temp">+64°C</dd></div>
+        <div><dt>GRAV</dt><dd id="spec-grav">0.92 g</dd></div>
+        <div><dt>SITES</dt><dd id="spec-sites">0/6</dd></div>
+        <div><dt>LZ</dt><dd id="spec-route">140 m</dd></div>
+      </dl>
+
+      <div class="deck-actions-grid">
+        <button type="button" class="action-btn primary" id="btn-context-primary">ENTER ORBIT [E]</button>
+        <button type="button" class="action-btn" id="btn-context-scan">SCAN [F]</button>
+        <button type="button" class="action-btn" id="btn-context-autopilot">AUTOPILOT</button>
+        <button type="button" class="mini-btn" id="btn-synth-fuel" title="6 Minerals + 22 Energy -> +26 Fuel">+FUEL</button>
+        <button type="button" class="mini-btn" id="btn-patch-hull" title="8 Minerals + 15 Energy -> +28 Hull">+HULL</button>
+      </div>
+    </section>
+
+    <!-- Bottom-Right Circular Polar Tactical Radar & Systems Pod -->
+    <aside id="radar-pod" class="console-panel corner-pod">
+      <div class="rail-header-row">
+        <h2 class="rail-heading" id="radar-heading">STAR CHART</h2>
+        <span class="speed-readout" id="speed-readout">0 u/s</span>
+      </div>
+      <div class="radar-canvas-wrap">
+        <canvas id="tactical-radar" width="144" height="144" aria-label="Polar navigation radar"></canvas>
+      </div>
+      <div id="systems-badges" class="systems-badges"></div>
     </aside>
 
     <!-- Bottom Slim Control Prompt Strip -->
     <footer id="bottom-strip" class="console-panel">
-      <span id="control-hints">WASD/Arrows: Thrust · SPACE: Overdrive · F: Scan Pulse · E: Land/Excavate · Drag: Orbit · Wheel: Zoom</span>
+      <span id="control-hints">WASD/Arrows: Thrust · SPACE: Overdrive · F: Scan Pulse · E: Land/Salvage · G: Drift/Burn · Drag: Orbit</span>
       <span class="cycle-readout" id="cycle-readout">CYCLE 00.0 · AUTO-SAVE READY</span>
     </footer>
 
@@ -138,13 +159,13 @@
         <h1 class="game-title">ORBITAL FRONTIER</h1>
         <div class="game-subtitle">ECHOES OF THE FIRST LIGHT</div>
         <p class="title-lead">
-          Pilot humanity’s survey cruiser across 3D Cygnus-Prime. Skim the solar corona for plasma fuel, slingshot around worlds, drive articulated 6-wheel rover M.A.R.V. Pathfinder across sculpted alien biomes, triangulate three precursor relays, and awaken The Silent Archive.
+          Pilot humanity’s survey cruiser across 3D Cygnus-Prime. Choose fast burns or fuel-saving inertial drifts, skim the solar corona for plasma fuel, drive articulated 6-wheel rover M.A.R.V. Pathfinder across sculpted alien worlds, triangulate three precursor relays, and awaken The Silent Archive.
         </p>
         <div class="title-controls-preview">
           <span><strong>WASD / Arrows</strong> Thrust Ship or Drive Rover</span>
           <span><strong>F</strong> 3D Interferometer / Spectrograph</span>
           <span><strong>E</strong> Land / Laser Excavate / Ascend</span>
-          <span><strong>Space</strong> Overdrive Burn / Brake</span>
+          <span><strong>G / Space</strong> Route Drift/Burn · Overdrive</span>
           <span><strong>Mouse Drag / Wheel</strong> Orbit 3D Camera &amp; Select</span>
           <span><strong>M / U / L</strong> Atlas / Upgrades / Codex</span>
         </div>
@@ -204,7 +225,7 @@
           </div>
           <div class="pause-controls-box">
             <strong>FLIGHT &amp; ROVER CONTROLS</strong>
-            <p>WASD / Arrows: Steer &amp; move · SPACE: Overdrive / Brake · F: Scan Pulse · E: Land / Excavate / Board Lander · Drag: Rotate Camera · Wheel: Zoom · ESC: Pause</p>
+            <p>WASD / Arrows: Steer &amp; move · SPACE: Overdrive / Brake · G: Toggle Burn/Drift · F: Scan Pulse · E: Land / Excavate / Board Lander · Drag: Rotate Camera · Wheel: Zoom · ESC: Pause</p>
           </div>
           <div class="pause-actions">
             <button type="button" class="action-btn primary" id="btn-resume-pause">RESUME EXPEDITION</button>
